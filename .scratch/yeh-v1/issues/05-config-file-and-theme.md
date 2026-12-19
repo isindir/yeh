@@ -4,7 +4,7 @@
 
 **Blocked by:** 04 (Color mode from flags, `NO_COLOR` and terminal detection)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Config location resolves in order: `--config PATH`, `YEH_CONFIG`, `$XDG_CONFIG_HOME/yeh/config.yaml`, `~/.config/yeh/config.yaml`
 - [x] A missing file at a default location is silently ignored; a missing file named by `--config` or `YEH_CONFIG` is an error

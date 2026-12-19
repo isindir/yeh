@@ -167,8 +167,8 @@ func TestReadErrorReportsAndFails(t *testing.T) {
 
 	got := runWith(t, func(p *cli.Process) { p.Stdin = failing })
 
-	if got.code != 1 || got.stderr != "yeh: -: disk on fire\n" {
-		t.Errorf("got %+v, want exit 1 and the read error on stderr", got)
+	if got.code != 1 || got.stderr != "yeh: -: disk on fire\n" || got.stdout != styled("⟦key|a⟧: ⟦blue|1⟧\n") {
+		t.Errorf("got %+v, want what was read, exit 1 and the read error on stderr", got)
 	}
 }
 

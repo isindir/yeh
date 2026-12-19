@@ -19,6 +19,7 @@ func main() {
 		Dir:              ".",
 		Version:          version,
 		StdoutIsTerminal: isTerminal(os.Stdout),
+		IdleWait:         cli.DefaultIdleWait,
 	}))
 }
 

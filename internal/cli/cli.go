@@ -4,15 +4,18 @@
 package cli
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"time"
 
 	"github.com/isindir/yeh/internal/config"
 	"github.com/isindir/yeh/internal/render"
+	"github.com/isindir/yeh/internal/stream"
 	"github.com/isindir/yeh/internal/theme"
 )
 
@@ -67,7 +70,15 @@ type Process struct {
 	// StdoutIsTerminal reports whether Stdout is a terminal, which turns
 	// styles on in auto color mode.
 	StdoutIsTerminal bool
+	// IdleWait is how long input must pause before the part of a document
+	// read so far is written; zero waits for the whole document.
+	IdleWait time.Duration
 }
+
+// DefaultIdleWait is the IdleWait for interactive use. kubectl get -w writes
+// a directives-end marker before each object rather than after it, so without
+// it each object would show only when the next one arrives.
+const DefaultIdleWait = 100 * time.Millisecond
 
 func (p Process) resolve(path string) string {
 	if filepath.IsAbs(path) {
@@ -168,7 +179,7 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 }
 
 // highlightInput writes the named input styled from th, or unstyled when th
-// is nil.
+// is nil, one document at a time as soon as each is read.
 func highlightInput(p Process, name string, th *theme.Theme) error {
 	r := p.Stdin
 	if name != stdinName {
@@ -179,15 +190,38 @@ func highlightInput(p Process, name string, th *theme.Theme) error {
 		defer func() { _ = f.Close() }()
 		r = f
 	}
-	src, err := io.ReadAll(r)
-	if err != nil {
+	docs := stream.NewScanner(r, p.IdleWait)
+	defer docs.Close()
+	for docs.Scan() {
+		doc := docs.Document()
+		if th != nil {
+			var styled bytes.Buffer
+			if failure := renderSafely(&styled, doc, *th); failure == nil {
+				doc = styled.String()
+			} else {
+				_, _ = fmt.Fprintf(p.Stderr, "yeh: warning: %s:%d: could not highlight this document, so it is shown unstyled: %v\n",
+					name, docs.Line(), failure)
+			}
+		}
+		if _, err := io.WriteString(p.Stdout, doc); err != nil {
+			return err
+		}
+	}
+	if err := docs.Err(); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
-	if th == nil {
-		_, err := p.Stdout.Write(src)
-		return err
-	}
-	return render.Render(p.Stdout, string(src), *th)
+	return nil
+}
+
+// renderDocument is replaced in tests to make highlighting fail.
+var renderDocument = render.Render
+
+// renderSafely renders doc into buf and returns the value of any panic while
+// rendering, in which case buf holds an unknown part of the output.
+func renderSafely(buf *bytes.Buffer, doc string, th theme.Theme) (failure any) {
+	defer func() { failure = recover() }()
+	_ = renderDocument(buf, doc, th)
+	return nil
 }
 
 func isSet(flags *flag.FlagSet, name string) bool {
