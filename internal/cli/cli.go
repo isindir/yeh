@@ -206,11 +206,11 @@ func highlightInput(p Process, name string, th *theme.Theme) error {
 // renderDocument is replaced in tests to make highlighting fail.
 var renderDocument = render.Render
 
-// renderSafely renders doc into w and returns the value of any panic while
-// rendering, in which case w holds an unknown part of the output.
-func renderSafely(w io.Writer, doc string, th theme.Theme) (failure any) {
+// renderSafely renders doc into buf and returns the value of any panic while
+// rendering, in which case buf holds an unknown part of the output.
+func renderSafely(buf *bytes.Buffer, doc string, th theme.Theme) (failure any) {
 	defer func() { failure = recover() }()
-	_ = renderDocument(w, doc, th)
+	_ = renderDocument(buf, doc, th)
 	return nil
 }
 

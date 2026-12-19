@@ -36,7 +36,7 @@ func NewScanner(r io.Reader) *Scanner {
 func (s *Scanner) Scan() bool {
 	for {
 		if s.done {
-			return s.emit()
+			return s.finishDocument()
 		}
 		line, err := s.r.ReadString('\n')
 		if err != nil {
@@ -52,12 +52,12 @@ func (s *Scanner) Scan() bool {
 		ready := false
 		switch {
 		case isMarker(line, "---"):
-			ready = s.emit()
+			ready = s.finishDocument()
 			s.start = s.line
 			s.pending.WriteString(line)
 		case isMarker(line, "..."):
 			s.pending.WriteString(line)
-			ready = s.emit()
+			ready = s.finishDocument()
 			s.start = s.line + 1
 		default:
 			s.pending.WriteString(line)
@@ -78,9 +78,9 @@ func (s *Scanner) Line() int { return s.docLine }
 // Err returns the read error that ended scanning, if any.
 func (s *Scanner) Err() error { return s.err }
 
-// emit makes the pending text the current document, reporting false when
-// there is none.
-func (s *Scanner) emit() bool {
+// finishDocument makes the pending text the current document, reporting false
+// when there is none.
+func (s *Scanner) finishDocument() bool {
 	if s.pending.Len() == 0 {
 		return false
 	}
@@ -89,8 +89,8 @@ func (s *Scanner) emit() bool {
 	return true
 }
 
-// isMarker reports whether line is the marker followed by a separator or the
-// end of the line.
+// isMarker reports whether line is the marker followed by a space, a tab, a
+// line break or the end of the input.
 func isMarker(line, marker string) bool {
 	rest, ok := strings.CutPrefix(line, marker)
 	return ok && (rest == "" || strings.ContainsRune(" \t\r\n", rune(rest[0])))
