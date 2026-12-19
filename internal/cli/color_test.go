@@ -8,25 +8,46 @@ import (
 	"github.com/isindir/yeh/internal/cli"
 )
 
-const colorInput = "foo: bar\n"
+const plainInput = "foo: bar\n"
 
-func runColor(t *testing.T, terminal bool, args ...string) result {
+var styledInput = styled("⟦key|foo⟧: ⟦str|bar⟧\n")
+
+// noColor is the state of the NO_COLOR environment variable.
+type noColor string
+
+const (
+	noColorUnset noColor = "unset"
+	noColorEmpty noColor = "empty"
+	noColorSet   noColor = "set"
+)
+
+func runWithTerminal(t *testing.T, terminal bool, nc noColor, args ...string) result {
 	t.Helper()
 	return runWith(t, func(p *cli.Process) {
-		p.Stdin = strings.NewReader(colorInput)
+		p.Stdin = strings.NewReader(plainInput)
 		p.StdoutIsTerminal = terminal
+		p.LookupEnv = func(key string) (string, bool) {
+			switch {
+			case key != "NO_COLOR" || nc == noColorUnset:
+				return "", false
+			case nc == noColorEmpty:
+				return "", true
+			default:
+				return "1", true
+			}
+		}
 	}, args...)
 }
 
 func TestStylesOnlyWhenStdoutIsATerminal(t *testing.T) {
-	assertOutput(t, runColor(t, true), styled("⟦key|foo⟧: ⟦str|bar⟧\n"))
-	assertOutput(t, runColor(t, false), colorInput)
+	assertOutput(t, runWithTerminal(t, true, noColorUnset), styledInput)
+	assertOutput(t, runWithTerminal(t, false, noColorUnset), plainInput)
 }
 
 func TestColorOutputFlagForcesStyles(t *testing.T) {
 	for _, flag := range []string{"-C", "--color-output"} {
 		t.Run(flag, func(t *testing.T) {
-			assertOutput(t, runColor(t, false, flag), styled("⟦key|foo⟧: ⟦str|bar⟧\n"))
+			assertOutput(t, runWithTerminal(t, false, noColorUnset, flag), styledInput)
 		})
 	}
 }
@@ -34,7 +55,7 @@ func TestColorOutputFlagForcesStyles(t *testing.T) {
 func TestMonochromeOutputFlagDisablesStyles(t *testing.T) {
 	for _, flag := range []string{"-M", "--monochrome-output"} {
 		t.Run(flag, func(t *testing.T) {
-			assertOutput(t, runColor(t, true, flag), colorInput)
+			assertOutput(t, runWithTerminal(t, true, noColorUnset, flag), plainInput)
 		})
 	}
 }
@@ -42,7 +63,7 @@ func TestMonochromeOutputFlagDisablesStyles(t *testing.T) {
 func TestColorAndMonochromeFlagsTogetherAreAUsageError(t *testing.T) {
 	for _, args := range [][]string{{"-C", "-M"}, {"--monochrome-output", "--color-output"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			assertUsageError(t, runColor(t, true, args...), "cannot be used together")
+			assertUsageError(t, runWithTerminal(t, true, noColorUnset, args...), "cannot be used together")
 		})
 	}
 }
@@ -50,35 +71,30 @@ func TestColorAndMonochromeFlagsTogetherAreAUsageError(t *testing.T) {
 // TestColorModePrecedence covers every combination of color flag, NO_COLOR and
 // terminal: flags beat NO_COLOR, which beats terminal detection.
 func TestColorModePrecedence(t *testing.T) {
-	const (
-		unset = "unset"
-		empty = "empty"
-		set   = "set"
-	)
 	cases := []struct {
 		flag     string
-		noColor  string
+		noColor  noColor
 		terminal bool
 		styles   bool
 	}{
-		{"", unset, true, true},
-		{"", unset, false, false},
-		{"", empty, true, true},
-		{"", empty, false, false},
-		{"", set, true, false},
-		{"", set, false, false},
-		{"-C", unset, true, true},
-		{"-C", unset, false, true},
-		{"-C", empty, true, true},
-		{"-C", empty, false, true},
-		{"-C", set, true, true},
-		{"-C", set, false, true},
-		{"-M", unset, true, false},
-		{"-M", unset, false, false},
-		{"-M", empty, true, false},
-		{"-M", empty, false, false},
-		{"-M", set, true, false},
-		{"-M", set, false, false},
+		{"", noColorUnset, true, true},
+		{"", noColorUnset, false, false},
+		{"", noColorEmpty, true, true},
+		{"", noColorEmpty, false, false},
+		{"", noColorSet, true, false},
+		{"", noColorSet, false, false},
+		{"-C", noColorUnset, true, true},
+		{"-C", noColorUnset, false, true},
+		{"-C", noColorEmpty, true, true},
+		{"-C", noColorEmpty, false, true},
+		{"-C", noColorSet, true, true},
+		{"-C", noColorSet, false, true},
+		{"-M", noColorUnset, true, false},
+		{"-M", noColorUnset, false, false},
+		{"-M", noColorEmpty, true, false},
+		{"-M", noColorEmpty, false, false},
+		{"-M", noColorSet, true, false},
+		{"-M", noColorSet, false, false},
 	}
 	for _, c := range cases {
 		name := fmt.Sprintf("flag=%q NO_COLOR=%s terminal=%t", c.flag, c.noColor, c.terminal)
@@ -87,23 +103,12 @@ func TestColorModePrecedence(t *testing.T) {
 			if c.flag != "" {
 				args = []string{c.flag}
 			}
-			got := runWith(t, func(p *cli.Process) {
-				p.Stdin = strings.NewReader(colorInput)
-				p.StdoutIsTerminal = c.terminal
-				p.LookupEnv = func(key string) (string, bool) {
-					if key != "NO_COLOR" || c.noColor == unset {
-						return "", false
-					}
-					if c.noColor == empty {
-						return "", true
-					}
-					return "1", true
-				}
-			}, args...)
 
-			want := colorInput
+			got := runWithTerminal(t, c.terminal, c.noColor, args...)
+
+			want := plainInput
 			if c.styles {
-				want = styled("⟦key|foo⟧: ⟦str|bar⟧\n")
+				want = styledInput
 			}
 			assertOutput(t, got, want)
 		})

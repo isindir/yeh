@@ -63,6 +63,13 @@ type Process struct {
 	StdoutIsTerminal bool
 }
 
+func (p Process) resolve(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(p.Dir, path)
+}
+
 func (p Process) getenv(key string) string {
 	value, _ := p.LookupEnv(key)
 	return value
@@ -76,13 +83,6 @@ const (
 	colorAlways
 	colorNever
 )
-
-func (p Process) resolve(path string) string {
-	if filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Join(p.Dir, path)
-}
 
 // Run executes yeh and returns its exit code.
 func Run(p Process) int {
@@ -129,10 +129,10 @@ func Run(p Process) int {
 	case p.getenv("NO_COLOR") != "":
 		mode = colorNever
 	}
-	styles := mode == colorAlways || (mode == colorAuto && p.StdoutIsTerminal)
+	applyStyles := mode == colorAlways || (mode == colorAuto && p.StdoutIsTerminal)
 	code := exitOK
 	for _, name := range inputs {
-		if err := highlightInput(p, name, styles); err != nil {
+		if err := highlightInput(p, name, applyStyles); err != nil {
 			reportError(p, err)
 			code = exitFailure
 		}
@@ -160,7 +160,7 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-func highlightInput(p Process, name string, styles bool) error {
+func highlightInput(p Process, name string, applyStyles bool) error {
 	r := p.Stdin
 	if name != stdinName {
 		f, err := os.Open(p.resolve(name))
@@ -174,7 +174,7 @@ func highlightInput(p Process, name string, styles bool) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
-	if !styles {
+	if !applyStyles {
 		_, err := p.Stdout.Write(src)
 		return err
 	}
