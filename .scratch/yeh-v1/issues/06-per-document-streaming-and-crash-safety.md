@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] Input is cut into documents at column-0 directives-end and document-end markers; each document is rendered and flushed as soon as it completes
-- [ ] Fidelity holds across document boundaries, including the markers themselves
-- [ ] A test feeds documents through a pipe one at a time and observes output for each before the next is written
-- [ ] A panic while rendering a document is recovered: that document is written unstyled, one warning goes to stderr, later documents render normally and the exit code is 0
-- [ ] A test triggers the recovery path through the entry point (e.g. via an injectable failure) and checks output, stderr and exit code
+- [x] Input is cut into documents at column-0 directives-end and document-end markers; each document is rendered and flushed as soon as it completes
+- [x] Fidelity holds across document boundaries, including the markers themselves
+- [x] A test feeds documents through a pipe one at a time and observes output for each before the next is written
+- [x] A panic while rendering a document is recovered: that document is written unstyled, one warning goes to stderr, later documents render normally and the exit code is 0
+- [x] A test triggers the recovery path through the entry point (e.g. via an injectable failure) and checks output, stderr and exit code

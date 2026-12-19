@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/isindir/yeh/internal/config"
 	"github.com/isindir/yeh/internal/render"
+	"github.com/isindir/yeh/internal/stream"
 	"github.com/isindir/yeh/internal/theme"
 )
 
@@ -168,7 +170,7 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 }
 
 // highlightInput writes the named input styled from th, or unstyled when th
-// is nil.
+// is nil, one document at a time as soon as each is read.
 func highlightInput(p Process, name string, th *theme.Theme) error {
 	r := p.Stdin
 	if name != stdinName {
@@ -179,15 +181,37 @@ func highlightInput(p Process, name string, th *theme.Theme) error {
 		defer func() { _ = f.Close() }()
 		r = f
 	}
-	src, err := io.ReadAll(r)
-	if err != nil {
+	docs := stream.NewScanner(r)
+	for docs.Scan() {
+		doc := docs.Document()
+		if th != nil {
+			var styled bytes.Buffer
+			if failure := renderSafely(&styled, doc, *th); failure == nil {
+				doc = styled.String()
+			} else {
+				_, _ = fmt.Fprintf(p.Stderr, "yeh: warning: %s:%d: could not highlight this document, so it is shown unstyled: %v\n",
+					name, docs.Line(), failure)
+			}
+		}
+		if _, err := io.WriteString(p.Stdout, doc); err != nil {
+			return err
+		}
+	}
+	if err := docs.Err(); err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
-	if th == nil {
-		_, err := p.Stdout.Write(src)
-		return err
-	}
-	return render.Render(p.Stdout, string(src), *th)
+	return nil
+}
+
+// renderDocument is replaced in tests to make highlighting fail.
+var renderDocument = render.Render
+
+// renderSafely renders doc into w and returns the value of any panic while
+// rendering, in which case w holds an unknown part of the output.
+func renderSafely(w io.Writer, doc string, th theme.Theme) (failure any) {
+	defer func() { failure = recover() }()
+	_ = renderDocument(w, doc, th)
+	return nil
 }
 
 func isSet(flags *flag.FlagSet, name string) bool {

@@ -14,6 +14,7 @@ func FuzzHighlighting(f *testing.F) {
 		f.Add(readFile(f, input))
 	}
 	f.Add("a: \"x\r\n  y\"\r\n? [a, {b: &c *d}]\n: !t |-2\n   z\n...\n%TAG !e! tag:e,2000:\n--- >\n\tq\n")
+	f.Add("----\n---x\n ---\n--- |\n  b\n---\r\n...\t# e\n...x\nq: \"r\n---\ns\"\n...")
 
 	f.Fuzz(func(t *testing.T, input string) {
 		if strings.Contains(input, "\x1b") {
