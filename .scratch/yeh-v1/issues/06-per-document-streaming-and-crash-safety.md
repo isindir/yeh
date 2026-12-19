@@ -7,6 +7,7 @@
 **Status:** ready-for-agent
 
 - [x] Input is cut into documents at column-0 directives-end and document-end markers; each document is rendered and flushed as soon as it completes
+- [x] When no line arrives for 100 ms, the part of a document read so far is written, so `kubectl get -w` objects show without waiting for the next event's directives-end marker
 - [x] Fidelity holds across document boundaries, including the markers themselves
 - [x] A test feeds documents through a pipe one at a time and observes output for each before the next is written
 - [x] A panic while rendering a document is recovered: that document is written unstyled, one warning goes to stderr, later documents render normally and the exit code is 0

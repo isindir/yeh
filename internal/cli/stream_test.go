@@ -12,49 +12,81 @@ import (
 )
 
 func TestShowsEachDocumentAsSoonAsItIsComplete(t *testing.T) {
+	yeh := runPiped(t)
+
+	yeh.expectAfterWriting(t, "a: 1\n---\n", "⟦key|a⟧: ⟦blue|1⟧\n")
+	yeh.expectAfterWriting(t, "b: x\n...\n", "⟦doc|---⟧\n⟦key|b⟧: ⟦str|x⟧\n⟦doc|...⟧\n")
+	yeh.expectAfterWriting(t, "c: y\r\n---\r\n", "⟦key|c⟧: ⟦str|y⟧\r\n")
+	yeh.expectAtEnd(t, "⟦doc|---⟧\r\n")
+}
+
+// kubectl get -w -o yaml writes a directives-end marker before each object
+// after the first, so no marker follows an object until the next event.
+func TestShowsTheDocumentReadSoFarWhenInputPauses(t *testing.T) {
+	yeh := runPiped(t)
+
+	yeh.expectAfterWriting(t, "kind: A\nspec: |\n  x\n", "⟦key|kind⟧: ⟦str|A⟧\n⟦key|spec⟧: |\n  ⟦block|x⟧\n")
+	yeh.expectAfterWriting(t, "---\nkind: B\n", "⟦doc|---⟧\n⟦key|kind⟧: ⟦str|B⟧\n")
+	yeh.expectAtEnd(t, "")
+}
+
+// pipedRun is a run of yeh whose stdin and stdout are pipes the test drives.
+type pipedRun struct {
+	input  *io.PipeWriter
+	output *io.PipeReader
+	stderr bytes.Buffer
+	exit   chan int
+}
+
+func runPiped(t *testing.T) *pipedRun {
+	t.Helper()
 	stdin, input := io.Pipe()
 	output, stdout := io.Pipe()
-	var stderr bytes.Buffer
-	exit := make(chan int, 1)
+	r := &pipedRun{input: input, output: output, exit: make(chan int, 1)}
+	p := cli.Process{
+		Stdin:            stdin,
+		Stdout:           stdout,
+		Stderr:           &r.stderr,
+		LookupEnv:        func(string) (string, bool) { return "", false },
+		Dir:              t.TempDir(),
+		StdoutIsTerminal: true,
+	}
 	go func() {
-		exit <- cli.Run(cli.Process{
-			Stdin:            stdin,
-			Stdout:           stdout,
-			Stderr:           &stderr,
-			LookupEnv:        func(string) (string, bool) { return "", false },
-			Dir:              t.TempDir(),
-			StdoutIsTerminal: true,
-		})
+		r.exit <- cli.Run(p)
 		_ = stdout.Close()
 	}()
+	return r
+}
 
-	for _, step := range []struct{ write, want string }{
-		{"a: 1\n---\n", "⟦key|a⟧: ⟦blue|1⟧\n"},
-		{"b: x\n...\n", "⟦doc|---⟧\n⟦key|b⟧: ⟦str|x⟧\n⟦doc|...⟧\n"},
-		{"--- # c\n", ""},
-		{"c: y\r\n---\r\n", "⟦doc|---⟧ ⟦comment|# c⟧\n⟦key|c⟧: ⟦str|y⟧\r\n"},
-	} {
-		within(t, func() {
-			if _, err := io.WriteString(input, step.write); err != nil {
-				t.Error(err)
-			}
-		})
-		want := styled(step.want)
-		got := make([]byte, len(want))
-		within(t, func() { _, _ = io.ReadFull(output, got) })
-		if string(got) != want {
-			t.Fatalf("after writing %q, got output %q, want %q", step.write, got, want)
+// expectAfterWriting writes to stdin and then expects exactly want, as
+// markup, on stdout without writing anything more.
+func (r *pipedRun) expectAfterWriting(t *testing.T, write, want string) {
+	t.Helper()
+	within(t, func() {
+		if _, err := io.WriteString(r.input, write); err != nil {
+			t.Error(err)
 		}
+	})
+	want = styled(want)
+	got := make([]byte, len(want))
+	within(t, func() { _, _ = io.ReadFull(r.output, got) })
+	if string(got) != want {
+		t.Fatalf("after writing %q, got output %q, want %q", write, got, want)
 	}
+}
 
-	_ = input.Close()
+// expectAtEnd closes stdin and expects the rest of stdout to be want, as
+// markup, with exit 0 and no stderr.
+func (r *pipedRun) expectAtEnd(t *testing.T, want string) {
+	t.Helper()
+	_ = r.input.Close()
 	var rest []byte
-	within(t, func() { rest, _ = io.ReadAll(output) })
-	if want := styled("⟦doc|---⟧\r\n"); string(rest) != want {
-		t.Errorf("at the end of input, got output %q, want %q", rest, want)
+	within(t, func() { rest, _ = io.ReadAll(r.output) })
+	if string(rest) != styled(want) {
+		t.Errorf("at the end of input, got output %q, want %q", rest, styled(want))
 	}
-	if code := <-exit; code != 0 || stderr.Len() > 0 {
-		t.Errorf("got exit %d and stderr %q, want exit 0 and no stderr", code, stderr.String())
+	if code := <-r.exit; code != 0 || r.stderr.Len() > 0 {
+		t.Errorf("got exit %d and stderr %q, want exit 0 and no stderr", code, r.stderr.String())
 	}
 }
 

@@ -117,7 +117,7 @@ A maintained fork named `yeh` (see ADR-0001). Highlighting is rebuilt on the `go
   | indicator | none |
   | invalid | black on bright-red |
 
-- **Streaming.** Input is read line by line and cut into documents at directives-end and document-end markers in column 0. Each document is tokenized and written as soon as it is complete, and the output is flushed after each one. The line reader has no line-length limit.
+- **Streaming.** Input is read line by line and cut into documents at directives-end and document-end markers in column 0. Each document is tokenized and written as soon as it is complete, and the output is flushed after each one. `kubectl get -w` writes a directives-end marker before each object rather than after it, so when no line arrives for 100 ms, the part of a document read so far is written too and the rest of it follows as the next part. The line reader has no line-length limit.
 - **Crash safety.** A panic while tokenizing or rendering a document is recovered. That document is written unstyled, a single warning goes to stderr, and processing continues. The exit code stays 0.
 - **Color mode.** Precedence from highest to lowest:
   1. `-C`/`-M` flags.

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"time"
 
 	"github.com/isindir/yeh/internal/config"
 	"github.com/isindir/yeh/internal/render"
@@ -169,6 +170,11 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
+// idleWait is how long input must pause before the part of a document read so
+// far is written, since kubectl get -w writes a directives-end marker before
+// each object rather than after it.
+const idleWait = 100 * time.Millisecond
+
 // highlightInput writes the named input styled from th, or unstyled when th
 // is nil, one document at a time as soon as each is read.
 func highlightInput(p Process, name string, th *theme.Theme) error {
@@ -181,7 +187,8 @@ func highlightInput(p Process, name string, th *theme.Theme) error {
 		defer func() { _ = f.Close() }()
 		r = f
 	}
-	docs := stream.NewScanner(r)
+	docs := stream.NewScanner(r, idleWait)
+	defer docs.Close()
 	for docs.Scan() {
 		doc := docs.Document()
 		if th != nil {
