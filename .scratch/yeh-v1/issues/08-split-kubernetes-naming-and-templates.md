@@ -1,6 +1,6 @@
 # 08: Split file names from Kubernetes metadata and `--name` templates
 
-**What to build:** Split files for Kubernetes documents are named `NNN-<kind>-<namespace>-<name>.yaml`, so resources are recognizable at a glance. Users can choose their own naming with `--name`, a template for the part after the index.
+**What to build:** Split files for Kubernetes documents are named `NNN-<kind>-<namespace>-<name>.yaml`, so documents are recognizable at a glance. Users can choose their own naming with `--name`, a template for the part after the index.
 
 **Blocked by:** 07 (`yeh split` core)
 

@@ -1,6 +1,6 @@
 # yeh
 
-A terminal tool that colors YAML for reading and splits a multi-document YAML input into one file per document.
+A terminal tool that colors YAML for reading and splits a **Stream** into one file per **Document**.
 
 ## Input
 
@@ -44,7 +44,7 @@ _Avoid_: token type, syntax group
 The foreground color, background color and text attributes (bold, italic, underline) applied to one **Element**.
 
 **Theme**:
-The mapping from every **Element** to its **Style**; the built-in defaults apply wherever the user's config is silent.
+The mapping from every **Element** to its **Style**.
 _Avoid_: color scheme, palette
 
 **Color mode**:
@@ -65,5 +65,5 @@ _Avoid_: output file, chunk
 A **Comment** that belongs to a **Document** when **Splitting**, including a block of **Comments** written directly above that **Document**'s **Directives-end marker**.
 
 **Index**:
-The zero-padded position of a **Document** in the **Stream**, which prefixes every **Split file** name.
+The position of a **Document** in the **Stream**, which prefixes every **Split file** name.
 _Avoid_: counter, sequence number

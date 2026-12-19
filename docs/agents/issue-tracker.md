@@ -7,14 +7,14 @@ Issues and specs for this repo live as markdown files in `.scratch/`, committed 
 - One feature per directory: `.scratch/<feature-slug>/`
 - The spec is `.scratch/<feature-slug>/spec.md`
 - Implementation issues are one file per ticket at `.scratch/<feature-slug>/issues/<NN>-<slug>.md`, numbered from `01`, never a single combined tickets file
-- Triage state is recorded as a `Status:` line near the top of each spec and issue file (see `triage-labels.md` for the role strings)
+- Triage state is recorded as a `**Status:**` line near the top of each spec and issue file (see `triage-labels.md` for the role strings)
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
 
 ## Finishing work
 
-- When a ticket's change is merged, set its `Status:` to `done`.
-- When every ticket of a spec is `done`, set the spec's `Status:` to `done`.
-- A spec with `Status: done` is history: skills and agents skip its whole directory, tickets included, when gathering context.
+- When a ticket's change is merged, set its status to `**Status:** done`.
+- When every ticket of a spec is `done`, set the spec's status to `**Status:** done`.
+- A spec with `**Status:** done` is history: skills and agents skip its whole directory, tickets included, when gathering context.
 
 ## When a skill says "publish to the issue tracker"
 

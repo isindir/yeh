@@ -5,5 +5,5 @@ Upstream `andreazorzetto/yh` has been dormant since November 2020 with real bugs
 ## Consequences
 
 - Breaking command-line changes against `yh` are allowed: the `help` and `version` subcommands are gone in favor of flags, and color is no longer forced when output is not a terminal.
-- All Go code lives under `internal/`, so the `v1` stability promise covers only the command line and the config file, not a Go API. `yh`'s exported `highlight` package is not carried over.
+- All Go code except a thin `main` lives under `internal/`, so the `v1` stability promise covers only the command line and the config file, not a Go API. `yh`'s exported `highlight` package is not carried over.
 - Distribution is through GitHub release binaries installed with mise, not Homebrew.

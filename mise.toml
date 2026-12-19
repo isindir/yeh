@@ -1,3 +1,5 @@
+min_version = "2026.12.2"
+
 [tools]
 go = "1.27.5"
 golangci-lint = "2.16.0"
@@ -17,5 +19,5 @@ description = "Scan the module and toolchain for known vulnerabilities"
 run = "govulncheck ./..."
 
 [tasks.build]
-description = "Build the binary into dist/"
-run = "go build -o dist/ ."
+description = "Build the binary into bin/"
+run = "go build -o bin/ ."

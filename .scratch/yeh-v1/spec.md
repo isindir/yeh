@@ -1,10 +1,10 @@
 # yeh v1.0.0: maintained YAML highlighter and splitter
 
-Status: ready-for-agent
+**Status:** ready-for-agent
 
 ## Problem Statement
 
-I pipe `kubectl`, `helm template` and `kustomize build` output into `yh` to read YAML in color, but the tool has been unmaintained since 2020 and is not trustworthy. It moves blank lines to the top, prints comment lines as empty lines, silently drops colons inside comments, greys out lines that follow any value containing `|` or `>`, stops at a line that reads `EOF`, and silently drops everything after a line longer than 64 KiB while still exiting 0. It forces color codes into files and pipes, ignores `NO_COLOR`, has a fixed color scheme, ships no ARM binaries and has no CI. Separately, I regularly need to split a multi-document YAML stream into one file per document without losing the comments that belong to each document, and I have no tool for that.
+I pipe `kubectl`, `helm template` and `kustomize build` output into `yh` to read YAML in color, but the tool has been unmaintained since 2020 and is not trustworthy. It moves blank lines to the top, prints comment lines as empty lines, silently drops colons inside comments, greys out lines that follow any value containing `|` or `>`, stops at a line that reads `EOF`, and silently drops everything after a line longer than 64 KiB while still exiting 0. It forces color codes into files and pipes, ignores `NO_COLOR`, has a fixed theme, ships no ARM binaries and has no CI. Separately, I regularly need to split a stream of several documents into one file per document without losing the comments that belong to each document, and I have no tool for that.
 
 ## Solution
 
@@ -14,9 +14,9 @@ A maintained fork named `yeh` (see ADR-0001). Highlighting is rebuilt on the `go
 
 ### Highlighting
 
-1. As a kubectl user, I want to pipe `kubectl get … -o yaml` into `yeh` and see keys, strings, numbers, bools and nulls in distinct colors, so that I can scan resources quickly.
+1. As a kubectl user, I want to pipe `kubectl get … -o yaml` into `yeh` and see keys, strings, numbers, bools and nulls in distinct colors, so that I can scan documents quickly.
 2. As a user, I want blank lines to stay exactly where they are in the input, so that the document structure I see matches the source.
-3. As a user, I want comment-only lines shown in full in their own color, so that annotations in my manifests are not lost.
+3. As a user, I want comment-only lines shown in full in their own color, so that annotations in my documents are not lost.
 4. As a user, I want trailing comments after a value shown in the comment color, not the value color, so that I can tell data from notes.
 5. As a user, I want colons and spacing inside comments and values left untouched, so that what I read is what the file says.
 6. As a user, I want a value containing `|` or `>` (like `cmd: a | b`) treated as an ordinary string, so that the lines after it are not greyed out.
@@ -59,16 +59,16 @@ A maintained fork named `yeh` (see ADR-0001). Highlighting is rebuilt on the `go
 
 ### Splitting
 
-37. As a helm or kustomize user, I want `yeh split` to write each document of a stream to its own split file, so that I can review, diff or commit manifests one by one.
+37. As a helm or kustomize user, I want `yeh split` to write each document of a stream to its own split file, so that I can review, diff or commit documents one by one.
 38. As a user, I want each split file to be an exact copy of its document's original text, so that quoting, key order, spacing and comments survive.
-39. As a user, I want comments after a directives-end marker to stay with that document, so that `# Source:` lines from helm stay with their manifest.
+39. As a user, I want comments after a directives-end marker to stay with that document, so that `# Source:` lines from helm stay with their document.
 40. As a user, I want a block of comments directly above a directives-end marker (no blank line between) to go with the next document, so that section headers stay with what they introduce.
 41. As a user, I want comments separated from the next directives-end marker by a blank line to stay with the previous document, so that trailing notes stay with what they describe.
 42. As a user, I want comments before the first directives-end marker to belong to the first document, so that file headers are not lost.
 43. As a user, I want `%YAML` and `%TAG` directives to go with the document they precede, so that each split file stays valid.
 44. As a user, I want bare `---` and `...` lines dropped from split files, so that each file holds just its document.
 45. As a user, I want a `---` line that carries content (`--- |`, `--- !tag`, `--- # note`) kept as it is, so that the document's meaning is unchanged.
-46. As a user, I want split files named `NNN-<kind>-<namespace>-<name>.yaml` (lowercased, filesystem-safe, namespace only when present), so that I can tell resources apart at a glance.
+46. As a user, I want split files named `NNN-<kind>-<namespace>-<name>.yaml` (lowercased, filesystem-safe, namespace only when present), so that I can tell documents apart at a glance.
 47. As a user, I want documents without `kind` and `metadata.name` named `NNN.yaml`, so that every document is written.
 48. As a user, I want the index zero-padded and in stream order, so that the files sort the way they appeared.
 49. As a user, I want `--name` to template the part after the index from `.Kind`, `.Name`, `.Namespace` and `.APIVersion`, so that I can choose my own naming.
@@ -76,7 +76,7 @@ A maintained fork named `yeh` (see ADR-0001). Highlighting is rebuilt on the `go
 51. As a user, I want split files written to the current directory by default and to `-o`/`--output-dir DIR` otherwise, creating it if missing, so that I control where they go.
 52. As a user, I want the run to fail before writing anything if any split file already exists, so that I never overwrite work by accident.
 53. As a user, I want `--force` to overwrite existing files, so that I can regenerate a directory deliberately.
-54. As a user, I want documents containing only whitespace skipped, so that stray separators don't create empty files.
+54. As a user, I want documents containing only whitespace skipped, so that stray directives-end markers don't create empty files.
 55. As a user, I want comment-only documents written, so that no comment is lost.
 56. As a user, I want several input files split into one continuous index sequence, so that I can merge sources into one directory.
 57. As a user, I want invalid YAML still split (named `NNN.yaml` when it can't be read for naming), so that broken input doesn't block me.
@@ -99,7 +99,7 @@ A maintained fork named `yeh` (see ADR-0001). Highlighting is rebuilt on the `go
 - **Layout.** A thin `main` at the root calls a single in-process entry point. Everything else lives in internal packages: the renderer, theme, config and splitter. There is no public Go API.
 - **Entry point (the single test seam).** It takes the arguments, an input reader, output and error writers, the environment (as a lookup, not the process environment) and a filesystem root for `split` output. It returns an exit code. `main` only wires real process values into it.
 - **Dependencies.** `goccy/go-yaml` is the only runtime dependency. `aurora` is removed and the color codes are written directly. The YAML library is also used to read the config file and, read-only, to get `kind`, `metadata` and `apiVersion` for split file names.
-- **Toolchain.** `mise.toml` pins Go 1.27.5 (fixing six standard-library vulnerability findings present in 1.27.4), golangci-lint 2.16.0, goreleaser 2.20.6 and govulncheck 1.11.0, and defines tasks for test, lint, vuln and build. `go.mod` moves from `go 1.15` to `go 1.27`. golangci-lint v2 runs the standard linters plus the `gofumpt` formatter.
+- **Toolchain.** `mise.toml` pins Go 1.27.5 (fixing six standard-library vulnerability findings present in 1.27.4), golangci-lint 2.16.0, goreleaser 2.20.6 and govulncheck 1.11.0, and defines tasks for test, lint, vuln and build. `go.mod` moves from `go 1.15` to `go 1.27` with `toolchain go1.27.5`, so builds outside mise also get the patched toolchain. `mise.toml` sets `min_version` to the first mise release that can verify attestations on macOS. golangci-lint v2 runs the standard linters plus the `gofumpt` formatter.
 - **Renderer.** Our own renderer walks goccy lexer tokens and wraps only the visible text of each element in its style. Whitespace and newlines are never inside a style, so colors never spill to the end of a line. It writes the original text of each token, which is what guarantees fidelity. Elements and their defaults:
 
   | Element | Default style |
@@ -129,7 +129,7 @@ A maintained fork named `yeh` (see ADR-0001). Highlighting is rebuilt on the `go
 - **Splitting.**
   - Document boundaries come from the lexer, and each split file is a byte slice of the original input. Nothing is re-serialized (the ADR for this lands with the splitting ticket).
   - Comment ownership follows the adjacency rule in stories 39–43.
-  - Separator lines are dropped unless they carry content.
+  - Directives-end and document-end marker lines are dropped unless they carry content.
   - Names follow stories 46–50. The index is always prepended outside the template and is unique per run, so names within a run cannot collide.
   - Every target path is checked before anything is written. If any exists and `--force` is absent, the run fails with all clashing paths listed.
   - Whitespace-only documents are skipped and comment-only documents are written. Index width is at least 3 digits, wider when the document count needs it.
@@ -152,11 +152,11 @@ A maintained fork named `yeh` (see ADR-0001). Highlighting is rebuilt on the `go
 
 - **One seam.** Every test drives the in-process entry point: arguments, input and environment in; output, stderr, exit code and files written under a temporary directory out. No tests target internal packages directly, so the internals stay free to change.
 - **Good tests check external behavior only:** what a user would see on the terminal or find on disk for a given input, flags, environment and config.
-- **Golden tests.** A corpus of input YAML files, each with expected styled output, covering every bug in the problem statement and every element. The corpus includes real `kubectl`, `helm template` and `kustomize build` output, `managedFields`, CRLF, a missing final newline, lines over 64 KiB, invalid YAML, anchors, tags and multi-document streams.
+- **Golden tests.** A corpus of input YAML files, each with expected styled output, covering every bug in the problem statement and every element. The corpus includes real `kubectl`, `helm template` and `kustomize build` output, `managedFields`, CRLF, a missing final newline, lines over 64 KiB, invalid YAML, anchors, tags and streams of several documents.
 - **Fidelity fuzz test.** For arbitrary input, output with styles removed equals the input, and nothing panics or hangs.
 - **Color and config tests.** Every precedence combination of flags, the config `color` setting, `NO_COLOR` and terminal detection. Partial themes, every color form, and invalid configs with their error messages and exit codes.
 - **Command-line tests.** Help, version, unknown flags, file arguments, `-`, unreadable files.
-- **Splitting tests.** Comment ownership scenarios (header comments, `# Source:` comments, adjacent and blank-line-separated comment blocks), directives, separators with content, naming with and without kind, metadata and namespace, `--name` templates, index width, existing-file failure with nothing written, `--force`, whitespace-only and comment-only documents, multiple inputs, invalid YAML, and stdout path listing.
+- **Splitting tests.** Comment ownership scenarios (header comments, `# Source:` comments, adjacent and blank-line-separated comment blocks), directives, directives-end markers with content, naming with and without kind, metadata and namespace, `--name` templates, index width, existing-file failure with nothing written, `--force`, whitespace-only and comment-only documents, multiple inputs, invalid YAML, and stdout path listing.
 - **Process.** Test-first (red, green, refactor) per ticket.
 - **Prior art.** The existing `yh` unit tests cover line classification helpers and will be replaced. Their cases are carried into the golden corpus as inputs.
 

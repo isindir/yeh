@@ -16,4 +16,4 @@
 - [ ] All target paths are checked first; if any exists without `--force`, the run fails listing every clash and writes nothing
 - [ ] Written paths are printed to stdout, one per line
 - [ ] ADR-0003 records copying text rather than re-serializing, and why (comments and formatting survive)
-- [ ] Tests through the entry point cover every comment-ownership scenario, directives, separators with content, empty and comment-only documents, index width, multiple inputs, the existing-file failure with nothing written, and `--force`
+- [ ] Tests through the entry point cover every comment-ownership scenario, directives, directives-end markers with content, empty and comment-only documents, index width, multiple inputs, the existing-file failure with nothing written, and `--force`
