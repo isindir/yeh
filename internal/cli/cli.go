@@ -70,7 +70,15 @@ type Process struct {
 	// StdoutIsTerminal reports whether Stdout is a terminal, which turns
 	// styles on in auto color mode.
 	StdoutIsTerminal bool
+	// IdleWait is how long input must pause before the part of a document
+	// read so far is written; zero waits for the whole document.
+	IdleWait time.Duration
 }
+
+// DefaultIdleWait is the IdleWait for interactive use. kubectl get -w writes
+// a directives-end marker before each object rather than after it, so without
+// it each object would show only when the next one arrives.
+const DefaultIdleWait = 100 * time.Millisecond
 
 func (p Process) resolve(path string) string {
 	if filepath.IsAbs(path) {
@@ -170,11 +178,6 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-// idleWait is how long input must pause before the part of a document read so
-// far is written, since kubectl get -w writes a directives-end marker before
-// each object rather than after it.
-const idleWait = 100 * time.Millisecond
-
 // highlightInput writes the named input styled from th, or unstyled when th
 // is nil, one document at a time as soon as each is read.
 func highlightInput(p Process, name string, th *theme.Theme) error {
@@ -187,7 +190,7 @@ func highlightInput(p Process, name string, th *theme.Theme) error {
 		defer func() { _ = f.Close() }()
 		r = f
 	}
-	docs := stream.NewScanner(r, idleWait)
+	docs := stream.NewScanner(r, p.IdleWait)
 	defer docs.Close()
 	for docs.Scan() {
 		doc := docs.Document()

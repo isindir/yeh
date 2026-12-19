@@ -12,15 +12,14 @@ import (
 // Scanner reads a stream one document at a time. A document ends just before
 // a directives-end marker and just after a document-end marker, both only in
 // column 0, so each document is available as soon as its last line is read.
-// When no line arrives for the idle time, the part of a document read so far
-// is available too, and the rest of it follows as the next document.
-// The documents of a stream concatenate to exactly its text.
+// When no line arrives for the idle wait, the part of a document read so far
+// is available too, and the rest of it follows as the next part.
+// The documents and parts of a stream concatenate to exactly its text.
 type Scanner struct {
-	lines   chan readLine
-	stop    chan struct{}
-	idle    *time.Timer
-	wait    time.Duration
-	pending strings.Builder
+	lines    chan readLine
+	stop     chan struct{}
+	idleWait time.Duration
+	pending  strings.Builder
 	// line is the number of lines read so far; start is the line the
 	// pending document starts on.
 	line, start int
@@ -36,17 +35,16 @@ type readLine struct {
 	err  error
 }
 
-// NewScanner returns a Scanner reading from r that makes the document read so
-// far available once no line has arrived for idle. Close stops the reading.
-func NewScanner(r io.Reader, idle time.Duration) *Scanner {
+// NewScanner returns a Scanner reading from r that makes the part of a
+// document read so far available once no line has arrived for idleWait, or
+// never when idleWait is zero. Close stops the reading.
+func NewScanner(r io.Reader, idleWait time.Duration) *Scanner {
 	s := &Scanner{
-		lines: make(chan readLine, 64),
-		stop:  make(chan struct{}),
-		idle:  time.NewTimer(idle),
-		wait:  idle,
-		start: 1,
+		lines:    make(chan readLine, 64),
+		stop:     make(chan struct{}),
+		idleWait: idleWait,
+		start:    1,
 	}
-	s.idle.Stop()
 	go s.read(bufio.NewReader(r))
 	return s
 }
@@ -114,30 +112,26 @@ func (s *Scanner) Scan() bool {
 }
 
 // nextLine waits for the next line, reporting false instead when a document
-// is pending and no line arrives for the idle time.
+// is pending and no line arrives for the idle wait.
 func (s *Scanner) nextLine() (readLine, bool) {
-	select {
-	case next := <-s.lines:
-		return next, true
-	default:
-	}
-	if s.pending.Len() == 0 {
+	if s.pending.Len() == 0 || s.idleWait == 0 {
 		return <-s.lines, true
 	}
-	s.idle.Reset(s.wait)
-	defer s.idle.Stop()
+	idle := time.NewTimer(s.idleWait)
+	defer idle.Stop()
 	select {
 	case next := <-s.lines:
 		return next, true
-	case <-s.idle.C:
+	case <-idle.C:
 		return readLine{}, false
 	}
 }
 
-// Document returns the text of the document found by the last Scan.
+// Document returns the text of the document, or part of one, found by the
+// last Scan.
 func (s *Scanner) Document() string { return s.doc }
 
-// Line returns the line of the stream on which the document found by the last
+// Line returns the line of the stream on which the text found by the last
 // Scan starts, counting from 1.
 func (s *Scanner) Line() int { return s.docLine }
 

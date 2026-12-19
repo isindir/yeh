@@ -12,18 +12,17 @@ import (
 )
 
 func TestShowsEachDocumentAsSoonAsItIsComplete(t *testing.T) {
-	yeh := runPiped(t)
+	yeh := runPiped(t, 0)
 
 	yeh.expectAfterWriting(t, "a: 1\n---\n", "⟦key|a⟧: ⟦blue|1⟧\n")
 	yeh.expectAfterWriting(t, "b: x\n...\n", "⟦doc|---⟧\n⟦key|b⟧: ⟦str|x⟧\n⟦doc|...⟧\n")
-	yeh.expectAfterWriting(t, "c: y\r\n---\r\n", "⟦key|c⟧: ⟦str|y⟧\r\n")
+	yeh.expectAfterWriting(t, "--- # c\n", "")
+	yeh.expectAfterWriting(t, "c: y\r\n---\r\n", "⟦doc|---⟧ ⟦comment|# c⟧\n⟦key|c⟧: ⟦str|y⟧\r\n")
 	yeh.expectAtEnd(t, "⟦doc|---⟧\r\n")
 }
 
-// kubectl get -w -o yaml writes a directives-end marker before each object
-// after the first, so no marker follows an object until the next event.
 func TestShowsTheDocumentReadSoFarWhenInputPauses(t *testing.T) {
-	yeh := runPiped(t)
+	yeh := runPiped(t, cli.DefaultIdleWait)
 
 	yeh.expectAfterWriting(t, "kind: A\nspec: |\n  x\n", "⟦key|kind⟧: ⟦str|A⟧\n⟦key|spec⟧: |\n  ⟦block|x⟧\n")
 	yeh.expectAfterWriting(t, "---\nkind: B\n", "⟦doc|---⟧\n⟦key|kind⟧: ⟦str|B⟧\n")
@@ -38,7 +37,7 @@ type pipedRun struct {
 	exit   chan int
 }
 
-func runPiped(t *testing.T) *pipedRun {
+func runPiped(t *testing.T, idleWait time.Duration) *pipedRun {
 	t.Helper()
 	stdin, input := io.Pipe()
 	output, stdout := io.Pipe()
@@ -50,11 +49,16 @@ func runPiped(t *testing.T) *pipedRun {
 		LookupEnv:        func(string) (string, bool) { return "", false },
 		Dir:              t.TempDir(),
 		StdoutIsTerminal: true,
+		IdleWait:         idleWait,
 	}
 	go func() {
 		r.exit <- cli.Run(p)
 		_ = stdout.Close()
 	}()
+	t.Cleanup(func() {
+		_ = input.Close()
+		_ = output.Close()
+	})
 	return r
 }
 
