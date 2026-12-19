@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 
+	"github.com/isindir/yeh/internal/config"
 	"github.com/isindir/yeh/internal/render"
 	"github.com/isindir/yeh/internal/theme"
 )
@@ -24,24 +25,29 @@ const (
 // stdinName is the file argument that means standard input.
 const stdinName = "-"
 
-const usage = `Usage: yeh [flags] [FILE...]
+var usage = `Usage: yeh [flags] [FILE...]
 
 Highlight YAML from each FILE in order, or from stdin when no FILE is given
 or FILE is -.
 
 Colors are applied only when stdout is a terminal and NO_COLOR is not set,
-unless -C or -M says otherwise.
+unless -C, -M or the config file's color: always or never says otherwise.
 
 Flags:
   -C, --color-output       always apply colors, e.g. for less -R
   -M, --monochrome-output  never apply colors
+      --config PATH        read the config file at PATH
   -h, --help               show this help
       --version            print the version
 
 Environment:
   NO_COLOR                 when set and not empty, never apply colors;
-                           -C and -M take precedence
+                           -C, -M and the config file's color: always
+                           or never take precedence
+  YEH_CONFIG               read the config file at this path; --config
+                           takes precedence
 
+` + config.Help + `
 Commands:
   split                    split a stream into one file per document
                            (not yet available)
@@ -75,15 +81,6 @@ func (p Process) getenv(key string) string {
 	return value
 }
 
-// colorMode is whether highlighting applies styles.
-type colorMode int
-
-const (
-	colorAuto colorMode = iota // only when stdout is a terminal
-	colorAlways
-	colorNever
-)
-
 // Run executes yeh and returns its exit code.
 func Run(p Process) int {
 	flags := flag.NewFlagSet("yeh", flag.ContinueOnError)
@@ -99,6 +96,7 @@ func Run(p Process) int {
 	var monochromeOutput bool
 	flags.BoolVar(&monochromeOutput, "M", false, "")
 	flags.BoolVar(&monochromeOutput, "monochrome-output", false, "")
+	configPath := flags.String("config", "", "")
 
 	inputs, err := parseInterspersed(flags, p.Args)
 	if err != nil {
@@ -112,27 +110,36 @@ func Run(p Process) int {
 		return writeOrFail(p, resolveVersion(p.Version)+"\n")
 	}
 	if colorOutput && monochromeOutput {
-		_, _ = fmt.Fprintln(p.Stderr, "-C/--color-output and -M/--monochrome-output cannot be used together")
-		flags.Usage()
-		return exitUsage
+		return usageError(p, flags, "-C/--color-output and -M/--monochrome-output cannot be used together")
+	}
+	if *configPath == "" && isSet(flags, "config") {
+		return usageError(p, flags, "--config needs a path")
 	}
 
 	if len(inputs) == 0 {
 		inputs = []string{stdinName}
 	}
-	mode := colorAuto
+	cfg, err := config.Load(*configPath, p.resolve, p.LookupEnv)
+	if err != nil {
+		reportError(p, err)
+		return exitFailure
+	}
+	mode := cfg.Color
 	switch {
 	case colorOutput:
-		mode = colorAlways
+		mode = config.ColorAlways
 	case monochromeOutput:
-		mode = colorNever
-	case p.getenv("NO_COLOR") != "":
-		mode = colorNever
+		mode = config.ColorNever
+	case mode == config.ColorAuto && p.getenv("NO_COLOR") != "":
+		mode = config.ColorNever
 	}
-	applyStyles := mode == colorAlways || (mode == colorAuto && p.StdoutIsTerminal)
+	var th *theme.Theme
+	if mode == config.ColorAlways || (mode == config.ColorAuto && p.StdoutIsTerminal) {
+		th = &cfg.Theme
+	}
 	code := exitOK
 	for _, name := range inputs {
-		if err := highlightInput(p, name, applyStyles); err != nil {
+		if err := highlightInput(p, name, th); err != nil {
 			reportError(p, err)
 			code = exitFailure
 		}
@@ -160,7 +167,9 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-func highlightInput(p Process, name string, applyStyles bool) error {
+// highlightInput writes the named input styled from th, or unstyled when th
+// is nil.
+func highlightInput(p Process, name string, th *theme.Theme) error {
 	r := p.Stdin
 	if name != stdinName {
 		f, err := os.Open(p.resolve(name))
@@ -174,11 +183,23 @@ func highlightInput(p Process, name string, applyStyles bool) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
-	if !applyStyles {
+	if th == nil {
 		_, err := p.Stdout.Write(src)
 		return err
 	}
-	return render.Render(p.Stdout, string(src), theme.Default())
+	return render.Render(p.Stdout, string(src), *th)
+}
+
+func isSet(flags *flag.FlagSet, name string) bool {
+	set := false
+	flags.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
+func usageError(p Process, flags *flag.FlagSet, msg string) int {
+	_, _ = fmt.Fprintln(p.Stderr, msg)
+	flags.Usage()
+	return exitUsage
 }
 
 func writeOrFail(p Process, s string) int {

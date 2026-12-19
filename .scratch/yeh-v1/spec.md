@@ -42,7 +42,7 @@ A maintained fork named `yeh` (see ADR-0001). Highlighting is rebuilt on the `go
 23. As a `less -R` user, I want `-C`/`--color-output` to force color, so that I can page colored output.
 24. As a user, I want `-M`/`--monochrome-output` to disable color, so that I can get plain text even in a terminal.
 25. As a user, I want `NO_COLOR` respected, so that `yeh` follows my global preference.
-26. As a user, I want a `color: auto|always|never` setting in my config file that beats `NO_COLOR` but loses to flags, so that precedence follows no-color.org.
+26. As a user, I want to set the color mode with `color: auto|always|never` in my config file, where `always` and `never` beat `NO_COLOR` but lose to flags, and `auto` still respects `NO_COLOR`, so that precedence follows no-color.org without `auto` ever turning colors on against my global preference.
 27. As a user, I want to set each element's foreground, background, bold, italic and underline in a config file, so that the colors suit my terminal theme.
 28. As a user, I want colors given as names (`bright-red`), 256-color numbers or `#rrggbb`, so that I can be as precise as my terminal allows.
 29. As a user, I want elements I don't mention in the config to keep their default style, so that I only configure what I care about.
@@ -121,7 +121,7 @@ A maintained fork named `yeh` (see ADR-0001). Highlighting is rebuilt on the `go
 - **Crash safety.** A panic while tokenizing or rendering a document is recovered. That document is written unstyled, a single warning goes to stderr, and processing continues. The exit code stays 0.
 - **Color mode.** Precedence from highest to lowest:
   1. `-C`/`-M` flags.
-  2. The config file's `color:` setting.
+  2. The config file's `color: always` or `color: never`. `color: auto` is the same as leaving it out, so `NO_COLOR` still applies.
   3. `NO_COLOR` (any non-empty value means never).
   4. Terminal detection on stdout using the standard library.
 - **Config.** YAML, with the location resolved in this order: `--config`, `YEH_CONFIG`, `$XDG_CONFIG_HOME/yeh/config.yaml`, `~/.config/yeh/config.yaml`. A missing file at a default location is not an error. A missing file given by flag or env var is an error. The schema has a top-level `color` and a `theme` mapping element names to styles. Each style has `fg`, `bg`, `bold`, `italic` and `underline`. Colors are names, 0–255, or `#rrggbb`. Unknown keys, elements or colors are errors. Partial themes merge over the defaults.
