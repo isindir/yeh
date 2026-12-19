@@ -10,7 +10,7 @@ import (
 var version string
 
 func main() {
-	os.Exit(cli.Run(cli.Env{
+	os.Exit(cli.Run(cli.Process{
 		Args:      os.Args[1:],
 		Stdin:     os.Stdin,
 		Stdout:    os.Stdout,

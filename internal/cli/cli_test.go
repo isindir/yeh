@@ -12,35 +12,70 @@ import (
 
 const testVersion = "v1.2.3"
 
+const (
+	reset     = "\x1b[0m"
+	keyColor  = "\x1b[91m"
+	strColor  = "\x1b[33m"
+	numColor  = "\x1b[34m"
+	blockText = "\x1b[38;5;251m"
+	invalid   = "\x1b[30;101m"
+)
+
 type result struct {
 	stdout string
 	stderr string
 	code   int
 }
 
-func run(t *testing.T, dir, stdin string, args ...string) result {
+func run(t *testing.T, stdin string, args ...string) result {
 	t.Helper()
-	return runWith(t, func(env *cli.Env) {
-		env.Dir = dir
-		env.Stdin = strings.NewReader(stdin)
+	return runWith(t, func(p *cli.Process) { p.Stdin = strings.NewReader(stdin) }, args...)
+}
+
+func runIn(t *testing.T, dir, stdin string, args ...string) result {
+	t.Helper()
+	return runWith(t, func(p *cli.Process) {
+		p.Dir = dir
+		p.Stdin = strings.NewReader(stdin)
 	}, args...)
 }
 
-func runWith(t *testing.T, adjust func(*cli.Env), args ...string) result {
+func runWith(t *testing.T, adjust func(*cli.Process), args ...string) result {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	env := cli.Env{
+	p := cli.Process{
 		Args:      args,
 		Stdin:     strings.NewReader(""),
 		Stdout:    &stdout,
 		Stderr:    &stderr,
 		LookupEnv: func(string) (string, bool) { return "", false },
-		Dir:       t.TempDir(),
 		Version:   testVersion,
 	}
-	adjust(&env)
-	code := cli.Run(env)
+	adjust(&p)
+	if p.Dir == "" {
+		p.Dir = t.TempDir()
+	}
+	code := cli.Run(p)
 	return result{stdout: stdout.String(), stderr: stderr.String(), code: code}
+}
+
+func assertOutput(t *testing.T, got result, want string) {
+	t.Helper()
+	if got.code != 0 || got.stdout != want || got.stderr != "" {
+		t.Errorf("got stdout %q (exit %d, stderr %q), want %q and exit 0", got.stdout, got.code, got.stderr, want)
+	}
+}
+
+func assertUsageError(t *testing.T, got result, mention string) {
+	t.Helper()
+	if got.code != 2 || got.stdout != "" {
+		t.Errorf("got %+v, want exit 2 and empty stdout", got)
+	}
+	for _, want := range []string{mention, "Usage: yeh"} {
+		if !strings.Contains(got.stderr, want) {
+			t.Errorf("stderr is missing %q:\n%s", want, got.stderr)
+		}
+	}
 }
 
 func writeFile(t *testing.T, dir, name, content string) {
@@ -51,12 +86,7 @@ func writeFile(t *testing.T, dir, name, content string) {
 }
 
 func TestHighlightsStdin(t *testing.T) {
-	got := run(t, t.TempDir(), "foo: bar\n")
-
-	want := "\x1b[91mfoo\x1b[0m: \x1b[33mbar\x1b[0m\n"
-	if got.code != 0 || got.stdout != want || got.stderr != "" {
-		t.Errorf("got %+v, want stdout %q and exit 0", got, want)
-	}
+	assertOutput(t, run(t, "foo: bar\n"), keyColor+"foo"+reset+": "+strColor+"bar"+reset+"\n")
 }
 
 func TestHighlightsFileArgumentsInOrder(t *testing.T) {
@@ -64,45 +94,36 @@ func TestHighlightsFileArgumentsInOrder(t *testing.T) {
 	writeFile(t, dir, "a.yaml", "a: 1\n")
 	writeFile(t, dir, "b.yaml", "b: x\n")
 
-	got := run(t, dir, "ignored: stdin\n", "b.yaml", "a.yaml")
+	got := runIn(t, dir, "ignored: stdin\n", "b.yaml", "a.yaml")
 
-	want := "\x1b[91mb\x1b[0m: \x1b[33mx\x1b[0m\n" + "\x1b[91ma\x1b[0m: \x1b[34m1\x1b[0m\n"
-	if got.code != 0 || got.stdout != want || got.stderr != "" {
-		t.Errorf("got %+v, want stdout %q and exit 0", got, want)
-	}
+	assertOutput(t, got, keyColor+"b"+reset+": "+strColor+"x"+reset+"\n"+keyColor+"a"+reset+": "+numColor+"1"+reset+"\n")
 }
 
 func TestHighlightsAbsoluteFilePath(t *testing.T) {
 	elsewhere := t.TempDir()
 	writeFile(t, elsewhere, "a.yaml", "a: 1\n")
 
-	got := run(t, t.TempDir(), "", filepath.Join(elsewhere, "a.yaml"))
+	got := run(t, "", filepath.Join(elsewhere, "a.yaml"))
 
-	want := "\x1b[91ma\x1b[0m: \x1b[34m1\x1b[0m\n"
-	if got.code != 0 || got.stdout != want || got.stderr != "" {
-		t.Errorf("got %+v, want stdout %q and exit 0", got, want)
-	}
+	assertOutput(t, got, keyColor+"a"+reset+": "+numColor+"1"+reset+"\n")
 }
 
 func TestDashReadsStdinAtItsPosition(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "a.yaml", "a: 1\n")
 
-	got := run(t, dir, "s: y\n", "-", "a.yaml")
+	got := runIn(t, dir, "s: y\n", "-", "a.yaml")
 
-	want := "\x1b[91ms\x1b[0m: \x1b[33my\x1b[0m\n" + "\x1b[91ma\x1b[0m: \x1b[34m1\x1b[0m\n"
-	if got.code != 0 || got.stdout != want || got.stderr != "" {
-		t.Errorf("got %+v, want stdout %q and exit 0", got, want)
-	}
+	assertOutput(t, got, keyColor+"s"+reset+": "+strColor+"y"+reset+"\n"+keyColor+"a"+reset+": "+numColor+"1"+reset+"\n")
 }
 
 func TestUnreadableFileReportsErrorAndContinues(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "a.yaml", "a: 1\n")
 
-	got := run(t, dir, "", "missing.yaml", "a.yaml")
+	got := runIn(t, dir, "", "missing.yaml", "a.yaml")
 
-	want := "\x1b[91ma\x1b[0m: \x1b[34m1\x1b[0m\n"
+	want := keyColor + "a" + reset + ": " + numColor + "1" + reset + "\n"
 	if got.code != 1 || got.stdout != want {
 		t.Errorf("got %+v, want stdout %q and exit 1", got, want)
 	}
@@ -111,18 +132,34 @@ func TestUnreadableFileReportsErrorAndContinues(t *testing.T) {
 	}
 }
 
-func TestVersionFlagPrintsBuildVersion(t *testing.T) {
-	got := run(t, t.TempDir(), "", "--version")
-
-	if got.code != 0 || got.stdout != "v1.2.3\n" || got.stderr != "" {
-		t.Errorf("got %+v, want stdout %q and exit 0", got, "v1.2.3\n")
+func TestDirectoryArgumentReportsError(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "conf.d"), 0o700); err != nil {
+		t.Fatal(err)
 	}
+
+	got := runIn(t, dir, "", "conf.d")
+
+	if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "conf.d") {
+		t.Errorf("got %+v, want exit 1 with an error naming conf.d", got)
+	}
+}
+
+func TestVersionFlagPrintsBuildVersion(t *testing.T) {
+	assertOutput(t, run(t, "", "--version"), testVersion+"\n")
+}
+
+func TestVersionFlagFallsBackToBuildInfo(t *testing.T) {
+	got := runWith(t, func(p *cli.Process) { p.Version = "" }, "--version")
+
+	// Test binaries carry build info whose main module version is "(devel)".
+	assertOutput(t, got, "(devel)\n")
 }
 
 func TestHelpFlagsPrintUsage(t *testing.T) {
 	for _, flag := range []string{"-h", "--help"} {
 		t.Run(flag, func(t *testing.T) {
-			got := run(t, t.TempDir(), "", flag)
+			got := run(t, "", flag)
 
 			if got.code != 0 || got.stderr != "" {
 				t.Fatalf("got %+v, want exit 0 and empty stderr", got)
@@ -137,34 +174,34 @@ func TestHelpFlagsPrintUsage(t *testing.T) {
 }
 
 func TestUnknownFlagPrintsUsageToStderrAndFails(t *testing.T) {
-	got := run(t, t.TempDir(), "a: 1\n", "--bogus")
+	assertUsageError(t, run(t, "a: 1\n", "--bogus"), "bogus")
+}
 
-	if got.code == 0 || got.stdout != "" {
-		t.Errorf("got %+v, want non-zero exit and empty stdout", got)
-	}
-	for _, want := range []string{"bogus", "Usage: yeh"} {
-		if !strings.Contains(got.stderr, want) {
-			t.Errorf("stderr is missing %q:\n%s", want, got.stderr)
-		}
-	}
+func TestFlagsAreRecognizedAfterFileArguments(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "a.yaml", "a: 1\n")
+
+	assertOutput(t, runIn(t, dir, "", "a.yaml", "--version"), testVersion+"\n")
+	assertUsageError(t, runIn(t, dir, "", "a.yaml", "--bogus"), "bogus")
+}
+
+func TestDoubleDashEndsFlags(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "--version", "a: 1\n")
+
+	got := runIn(t, dir, "", "--", "--version")
+
+	assertOutput(t, got, keyColor+"a"+reset+": "+numColor+"1"+reset+"\n")
 }
 
 func TestOldSubcommandsAreTreatedAsFiles(t *testing.T) {
 	for _, arg := range []string{"help", "version"} {
 		t.Run(arg, func(t *testing.T) {
-			got := run(t, t.TempDir(), "", arg)
+			got := run(t, "", arg)
 
 			if got.code == 0 || got.stdout != "" || !strings.Contains(got.stderr, arg) {
 				t.Errorf("got %+v, want a non-zero exit with an error naming %q", got, arg)
 			}
 		})
-	}
-}
-
-func TestVersionFlagFallsBackToBuildInfo(t *testing.T) {
-	got := runWith(t, func(env *cli.Env) { env.Version = "" }, "--version")
-
-	if got.code != 0 || strings.TrimSpace(got.stdout) == "" || got.stderr != "" {
-		t.Errorf("got %+v, want a non-empty version and exit 0", got)
 	}
 }

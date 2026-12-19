@@ -2,16 +2,9 @@ package cli_test
 
 import "testing"
 
-const (
-	reset     = "\x1b[0m"
-	keyColor  = "\x1b[91m"
-	strColor  = "\x1b[33m"
-	numColor  = "\x1b[34m"
-	blockText = "\x1b[38;5;251m"
-	invalid   = "\x1b[30;101m"
-)
-
-func TestHighlightsLineKinds(t *testing.T) {
+// These cases pin the output of the line-based highlighter inherited from yh,
+// including its heuristics, until the tokenizer renderer replaces it.
+func TestKeepsYhLineHighlighting(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
@@ -28,17 +21,22 @@ func TestHighlightsLineKinds(t *testing.T) {
 			want:  strColor + "https://github.com" + reset + "\n",
 		},
 		{
+			name:  "url without colon is marked invalid",
+			input: "https//github.com\n",
+			want:  invalid + "https//github.com" + reset + "\n",
+		},
+		{
 			name:  "managed fields key with colons",
 			input: "f:deployment.kubernetes.io/revision: {}\n",
 			want:  keyColor + "f:deployment.kubernetes.io/revision" + reset + ": " + strColor + "{}" + reset + "\n",
 		},
 		{
-			name:  "key with empty value",
+			name:  "key with empty value gets an empty value style",
 			input: "k{\"type\"\"Progressing\"}:\n",
 			want:  keyColor + "k{\"type\"\"Progressing\"}" + reset + ": " + strColor + reset + "\n",
 		},
 		{
-			name:  "colon without space is invalid",
+			name:  "colon without space is marked invalid",
 			input: "serviceAccount:hashicorp-consul-server\n",
 			want:  invalid + "serviceAccount:hashicorp-consul-server" + reset + "\n",
 		},
@@ -48,27 +46,27 @@ func TestHighlightsLineKinds(t *testing.T) {
 			want:  keyColor + "randomValuesNotURL" + reset + ": " + strColor + "//6574738:123" + reset + "\n",
 		},
 		{
-			name:  "list element",
+			name:  "sequence entry",
 			input: "- apple\n",
 			want:  strColor + "- apple" + reset + "\n",
 		},
 		{
-			name:  "list element starting with a dash",
+			name:  "sequence entry starting with a dash",
 			input: "- -apple\n",
 			want:  strColor + "- -apple" + reset + "\n",
 		},
 		{
-			name:  "list element that looks like a comment",
+			name:  "sequence entry that mentions a comment",
 			input: "- this is not a comment\n",
 			want:  strColor + "- this is not a comment" + reset + "\n",
 		},
 		{
-			name:  "bare word is invalid",
+			name:  "bare word is marked invalid",
 			input: "apple\n",
 			want:  invalid + "apple" + reset + "\n",
 		},
 		{
-			name:  "trailing dash is invalid",
+			name:  "bare word with trailing dash is marked invalid",
 			input: "apple-\n",
 			want:  invalid + "apple-" + reset + "\n",
 		},
@@ -97,12 +95,12 @@ func TestHighlightsLineKinds(t *testing.T) {
 			want:  keyColor + "a" + reset + ": " + strColor + "test not a number" + reset + "\n",
 		},
 		{
-			name:  "indented block scalar after a literal indicator",
+			name:  "block scalar content",
 			input: "data: |-\n  text\n",
 			want:  keyColor + "data" + reset + ": " + strColor + "|-" + reset + "\n" + blockText + "  text" + reset + "\n",
 		},
 		{
-			name:  "indented block scalar after a folded indicator",
+			name:  "indented line after a value ending in > is styled as block scalar content",
 			input: "a: something >\n  text\n",
 			want:  keyColor + "a" + reset + ": " + strColor + "something >" + reset + "\n" + blockText + "  text" + reset + "\n",
 		},
@@ -114,11 +112,7 @@ func TestHighlightsLineKinds(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := run(t, t.TempDir(), tt.input)
-
-			if got.code != 0 || got.stdout != tt.want || got.stderr != "" {
-				t.Errorf("got stdout %q (exit %d, stderr %q), want %q", got.stdout, got.code, got.stderr, tt.want)
-			}
+			assertOutput(t, run(t, tt.input), tt.want)
 		})
 	}
 }

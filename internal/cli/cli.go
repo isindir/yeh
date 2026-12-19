@@ -1,5 +1,6 @@
 // Package cli is yeh's single entry point: it parses arguments and runs a
-// command against the streams, environment and directory it is given.
+// command against the standard input, output and error, environment and
+// working directory it is given.
 package cli
 
 import (
@@ -13,18 +14,14 @@ import (
 	"github.com/isindir/yeh/internal/highlight"
 )
 
-// Env is everything a run may touch. main fills it from the real process.
-type Env struct {
-	Args      []string
-	Stdin     io.Reader
-	Stdout    io.Writer
-	Stderr    io.Writer
-	LookupEnv func(key string) (string, bool)
-	// Dir is the working directory; relative paths resolve against it.
-	Dir string
-	// Version is the release version set at build time.
-	Version string
-}
+const (
+	exitOK      = 0
+	exitFailure = 1
+	exitUsage   = 2
+)
+
+// stdinName is the file argument that means standard input.
+const stdinName = "-"
 
 const usage = `Usage: yeh [flags] [FILE...]
 
@@ -39,51 +36,85 @@ Commands:
   split          split a stream into one file per document (not yet available)
 `
 
-func (env Env) resolve(path string) string {
+// Process is everything a run may touch.
+type Process struct {
+	Args      []string
+	Stdin     io.Reader
+	Stdout    io.Writer
+	Stderr    io.Writer
+	LookupEnv func(key string) (string, bool)
+	// Dir is the working directory; relative paths resolve against it.
+	Dir string
+	// Version is the release version set at build time.
+	Version string
+}
+
+func (p Process) resolve(path string) string {
 	if filepath.IsAbs(path) {
 		return path
 	}
-	return filepath.Join(env.Dir, path)
+	return filepath.Join(p.Dir, path)
 }
 
 // Run executes yeh and returns its exit code.
-func Run(env Env) int {
+func Run(p Process) int {
 	flags := flag.NewFlagSet("yeh", flag.ContinueOnError)
-	flags.SetOutput(env.Stderr)
-	flags.Usage = func() { _, _ = fmt.Fprint(env.Stderr, usage) }
+	flags.SetOutput(p.Stderr)
+	flags.Usage = func() { _, _ = fmt.Fprint(p.Stderr, usage) }
 	var showHelp bool
 	flags.BoolVar(&showHelp, "h", false, "")
 	flags.BoolVar(&showHelp, "help", false, "")
 	showVersion := flags.Bool("version", false, "")
-	if err := flags.Parse(env.Args); err != nil {
-		return 2
+
+	inputs, err := parseInterspersed(flags, p.Args)
+	if err != nil {
+		return exitUsage
 	}
 
 	if showHelp {
-		return writeOrFail(env, usage)
+		return writeOrFail(p, usage)
 	}
 	if *showVersion {
-		return writeOrFail(env, resolveVersion(env.Version)+"\n")
+		return writeOrFail(p, resolveVersion(p.Version)+"\n")
 	}
 
-	inputs := flags.Args()
 	if len(inputs) == 0 {
-		inputs = []string{"-"}
+		inputs = []string{stdinName}
 	}
-	code := 0
+	code := exitOK
 	for _, name := range inputs {
-		if err := highlightInput(env, name); err != nil {
-			reportError(env, err)
-			code = 1
+		if err := highlightInput(p, name); err != nil {
+			reportError(p, err)
+			code = exitFailure
 		}
 	}
 	return code
 }
 
-func highlightInput(env Env, name string) error {
-	r := env.Stdin
-	if name != "-" {
-		f, err := os.Open(env.resolve(name))
+// parseInterspersed lets flags appear before, between and after file
+// arguments; everything after "--" is a file argument.
+func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
+	var files []string
+	for {
+		if err := flags.Parse(args); err != nil {
+			return nil, err
+		}
+		rest := flags.Args()
+		if len(rest) == 0 {
+			return files, nil
+		}
+		if consumed := len(args) - len(rest); consumed > 0 && args[consumed-1] == "--" {
+			return append(files, rest...), nil
+		}
+		files = append(files, rest[0])
+		args = rest[1:]
+	}
+}
+
+func highlightInput(p Process, name string) error {
+	r := p.Stdin
+	if name != stdinName {
+		f, err := os.Open(p.resolve(name))
 		if err != nil {
 			return err
 		}
@@ -94,20 +125,20 @@ func highlightInput(env Env, name string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
 	}
-	_, err = io.WriteString(env.Stdout, h)
+	_, err = io.WriteString(p.Stdout, h)
 	return err
 }
 
-func writeOrFail(env Env, s string) int {
-	if _, err := io.WriteString(env.Stdout, s); err != nil {
-		reportError(env, err)
-		return 1
+func writeOrFail(p Process, s string) int {
+	if _, err := io.WriteString(p.Stdout, s); err != nil {
+		reportError(p, err)
+		return exitFailure
 	}
-	return 0
+	return exitOK
 }
 
-func reportError(env Env, err error) {
-	_, _ = fmt.Fprintln(env.Stderr, "yeh:", err)
+func reportError(p Process, err error) {
+	_, _ = fmt.Fprintln(p.Stderr, "yeh:", err)
 }
 
 // resolveVersion prefers the build-time version; `go install` builds have
@@ -119,5 +150,5 @@ func resolveVersion(buildVersion string) string {
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
 		return info.Main.Version
 	}
-	return "(devel)"
+	return "unknown"
 }
