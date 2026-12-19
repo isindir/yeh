@@ -6,13 +6,13 @@
 
 **Status:** ready-for-agent
 
-- [ ] Config location resolves in order: `--config PATH`, `YEH_CONFIG`, `$XDG_CONFIG_HOME/yeh/config.yaml`, `~/.config/yeh/config.yaml`
-- [ ] A missing file at a default location is silently ignored; a missing file named by `--config` or `YEH_CONFIG` is an error
-- [ ] Top-level `color: auto|always|never` sits in the precedence: flags, then config, then `NO_COLOR`, then terminal detection; `color: auto` is the same as leaving it out, so `NO_COLOR` still applies
-- [ ] `theme` maps element names to styles with `fg`, `bg`, `bold`, `italic` and `underline`; colors accept names (including `bright-*`), 0–255 and `#rrggbb`
-- [ ] Partial themes merge over the defaults
-- [ ] Unknown top-level keys, element names, style keys or colors fail with a message naming the problem and a non-zero exit
-- [ ] Tests cover location resolution, precedence with config, every color form, partial themes and each invalid-config error
+- [x] Config location resolves in order: `--config PATH`, `YEH_CONFIG`, `$XDG_CONFIG_HOME/yeh/config.yaml`, `~/.config/yeh/config.yaml`
+- [x] A missing file at a default location is silently ignored; a missing file named by `--config` or `YEH_CONFIG` is an error
+- [x] Top-level `color: auto|always|never` sits in the precedence: flags, then config, then `NO_COLOR`, then terminal detection; `color: auto` is the same as leaving it out, so `NO_COLOR` still applies
+- [x] `theme` maps element names to styles with `fg`, `bg`, `bold`, `italic` and `underline`; colors accept names (including `bright-*`), 0–255 and `#rrggbb`
+- [x] Partial themes merge over the defaults
+- [x] Unknown top-level keys, element names, style keys or colors fail with a message naming the problem and a non-zero exit
+- [x] Tests cover location resolution, precedence with config, every color form, partial themes and each invalid-config error
 
 ## Comments
 

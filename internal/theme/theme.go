@@ -27,18 +27,46 @@ const (
 	elementCount
 )
 
+var elementNames = [elementCount]string{
+	Key:         "key",
+	String:      "string",
+	Number:      "number",
+	Bool:        "bool",
+	Null:        "null",
+	Comment:     "comment",
+	BlockScalar: "block-scalar",
+	Anchor:      "anchor",
+	Alias:       "alias",
+	Tag:         "tag",
+	Document:    "document",
+	Indicator:   "indicator",
+	Invalid:     "invalid",
+}
+
+// ElementNamed returns the element a config file calls name.
+func ElementNamed(name string) (Element, bool) {
+	for el, n := range elementNames {
+		if n == name {
+			return Element(el), true
+		}
+	}
+	return 0, false
+}
+
 type colorKind uint8
 
 const (
 	noColor colorKind = iota
 	basic
 	indexed
+	rgb
 )
 
 // Color is a terminal color, or no color when zero.
 type Color struct {
-	kind colorKind
-	n    uint8
+	kind    colorKind
+	n       uint8
+	r, g, b uint8
 }
 
 // Basic is one of the 16 standard terminal colors: 0–7 normal, 8–15 bright.
@@ -46,6 +74,9 @@ func Basic(n uint8) Color { return Color{kind: basic, n: n} }
 
 // Indexed is a color from the 256-color palette.
 func Indexed(n uint8) Color { return Color{kind: indexed, n: n} }
+
+// RGB is a 24-bit color.
+func RGB(r, g, b uint8) Color { return Color{kind: rgb, r: r, g: g, b: b} }
 
 var (
 	Black     = Basic(0)
@@ -55,6 +86,22 @@ var (
 	Cyan      = Basic(6)
 	BrightRed = Basic(9)
 )
+
+var basicNames = [16]string{
+	"black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+	"bright-black", "bright-red", "bright-green", "bright-yellow",
+	"bright-blue", "bright-magenta", "bright-cyan", "bright-white",
+}
+
+// ColorNamed returns the standard terminal color called name.
+func ColorNamed(name string) (Color, bool) {
+	for n, basicName := range basicNames {
+		if basicName == name {
+			return Basic(uint8(n)), true
+		}
+	}
+	return Color{}, false
+}
 
 func (c Color) params(background bool) string {
 	switch c.kind {
@@ -72,6 +119,12 @@ func (c Color) params(background bool) string {
 			return "48;5;" + strconv.Itoa(int(c.n))
 		}
 		return "38;5;" + strconv.Itoa(int(c.n))
+	case rgb:
+		prefix := "38;2;"
+		if background {
+			prefix = "48;2;"
+		}
+		return prefix + strconv.Itoa(int(c.r)) + ";" + strconv.Itoa(int(c.g)) + ";" + strconv.Itoa(int(c.b))
 	default:
 		return ""
 	}
@@ -79,13 +132,22 @@ func (c Color) params(background bool) string {
 
 // Style is how one element is drawn.
 type Style struct {
-	Fg, Bg Color
+	Fg, Bg                  Color
+	Bold, Italic, Underline bool
 }
 
 // SGR returns the escape sequence that turns the style on, or "" for a style
 // that changes nothing.
 func (s Style) SGR() string {
 	var params []string
+	for _, attr := range []struct {
+		on    bool
+		param string
+	}{{s.Bold, "1"}, {s.Italic, "3"}, {s.Underline, "4"}} {
+		if attr.on {
+			params = append(params, attr.param)
+		}
+	}
 	if p := s.Fg.params(false); p != "" {
 		params = append(params, p)
 	}
