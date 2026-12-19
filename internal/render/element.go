@@ -6,6 +6,7 @@ import (
 
 	"github.com/goccy/go-yaml/token"
 
+	"github.com/isindir/yeh/internal/lex"
 	"github.com/isindir/yeh/internal/theme"
 )
 
@@ -53,10 +54,10 @@ func element(tk *token.Token) theme.Element {
 // which the lexer emits as a separate token directly after a bare & or *.
 func anchorOrAliasName(tk *token.Token) (theme.Element, bool) {
 	prev := tk.Prev
-	if prev == nil || tk.Origin == "" || strings.ContainsRune(whitespace, rune(tk.Origin[0])) {
+	if prev == nil || tk.Origin == "" || strings.ContainsRune(lex.Whitespace, rune(tk.Origin[0])) {
 		return 0, false
 	}
-	switch text := strings.Trim(prev.Origin, whitespace); {
+	switch text := strings.Trim(prev.Origin, lex.Whitespace); {
 	case prev.Type == token.AnchorType && text == "&":
 		return theme.Anchor, true
 	case prev.Type == token.AliasType && text == "*":
