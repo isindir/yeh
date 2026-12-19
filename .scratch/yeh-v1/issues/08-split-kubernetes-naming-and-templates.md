@@ -6,11 +6,11 @@
 
 **Status:** ready-for-agent
 
-- [ ] Documents with `kind` and `metadata.name` are named `NNN-<kind>-<name>.yaml`, with `-<namespace>` inserted before the name when `metadata.namespace` is present
-- [ ] Name parts are lowercased and made filesystem-safe
-- [ ] Documents without `kind` or `metadata.name`, or that cannot be read for naming (invalid YAML), fall back to `NNN.yaml` and are still written
-- [ ] `--name TPL` renders a Go template with `.Kind`, `.Name`, `.Namespace` and `.APIVersion` (empty when absent); the index prefix is always prepended outside the template
-- [ ] `.yaml` is appended unless the rendered name already ends in `.yaml` or `.yml`
-- [ ] An invalid template fails before anything is written
-- [ ] Reading metadata never changes split file content
-- [ ] Tests cover kind/name/namespace combinations, unsafe characters, invalid YAML fallback, templates with each field and extension handling
+- [x] Documents with `kind` and `metadata.name` are named `NNN-<kind>-<name>.yaml`, with `-<namespace>` inserted before the name when `metadata.namespace` is present
+- [x] Name parts are lowercased and made filesystem-safe
+- [x] Documents without `kind` or `metadata.name`, or that cannot be read for naming (invalid YAML), fall back to `NNN.yaml` and are still written
+- [x] `--name TPL` renders a Go template with `.Kind`, `.Name`, `.Namespace` and `.APIVersion` (empty when absent); the index prefix is always prepended outside the template
+- [x] `.yaml` is appended unless the rendered name already ends in `.yaml` or `.yml`
+- [x] An invalid template fails before anything is written
+- [x] Reading metadata never changes split file content
+- [x] Tests cover kind/name/namespace combinations, unsafe characters, invalid YAML fallback, templates with each field and extension handling

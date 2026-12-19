@@ -67,6 +67,214 @@ func splitStdin(t *testing.T, stdin string, want ...string) {
 	assertFiles(t, dir, wantFiles)
 }
 
+// splitFile is a split file a run should write, in the order it is printed.
+type splitFile struct{ name, content string }
+
+// splitNamed runs yeh split with args in a new directory with stdin and checks
+// that it succeeds, printing the written paths in order and writing exactly
+// want.
+func splitNamed(t *testing.T, stdin string, args []string, want ...splitFile) {
+	t.Helper()
+	dir := t.TempDir()
+	got := runIn(t, dir, stdin, append([]string{"split"}, args...)...)
+
+	wantFiles := map[string]string{}
+	var wantPaths strings.Builder
+	for _, f := range want {
+		wantFiles[f.name] = f.content
+		wantPaths.WriteString(f.name + "\n")
+	}
+	assertOutput(t, got, wantPaths.String())
+	assertFiles(t, dir, wantFiles)
+}
+
+func TestSplitNamesKubernetesDocuments(t *testing.T) {
+	tests := []struct {
+		name, doc, want string
+	}{
+		{
+			name: "kind and name",
+			doc:  "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: settings\n",
+			want: "001-configmap-settings.yaml",
+		},
+		{
+			name: "namespace goes before the name",
+			doc:  "kind: Deployment\nmetadata:\n  name: web\n  namespace: shop\n",
+			want: "001-deployment-shop-web.yaml",
+		},
+		{
+			name: "every part is lowercased",
+			doc:  "kind: Deployment\nmetadata:\n  name: Web-Frontend\n  namespace: Shop\n",
+			want: "001-deployment-shop-web-frontend.yaml",
+		},
+		{
+			name: "path separators cannot leave the output directory",
+			doc:  "kind: Secret\nmetadata:\n  name: ../../etc/passwd\n  namespace: 'a\\b'\n",
+			want: "001-secret-a-b-etc-passwd.yaml",
+		},
+		{
+			name: "other unsafe characters are replaced",
+			doc:  "kind: My Kind\nmetadata:\n  name: 'app:v2 *new?'\n",
+			want: "001-my-kind-app-v2-new.yaml",
+		},
+		{
+			name: "letters outside ASCII are kept",
+			doc:  "kind: ConfigMap\nmetadata:\n  name: Café\n",
+			want: "001-configmap-café.yaml",
+		},
+		{
+			name: "a namespace with nothing safe in it is left out",
+			doc:  "kind: ConfigMap\nmetadata:\n  name: settings\n  namespace: '///'\n",
+			want: "001-configmap-settings.yaml",
+		},
+		{
+			name: "a name with nothing safe in it falls back to the index",
+			doc:  "kind: ConfigMap\nmetadata:\n  name: '///'\n",
+			want: "001.yaml",
+		},
+		{
+			name: "without kind the index is the name",
+			doc:  "metadata:\n  name: web\n  namespace: shop\n",
+			want: "001.yaml",
+		},
+		{
+			name: "without a name the index is the name",
+			doc:  "kind: Deployment\nmetadata:\n  namespace: shop\n",
+			want: "001.yaml",
+		},
+		{
+			name: "invalid YAML falls back to the index",
+			doc:  "kind: Pod\nmetadata:\n  name: web\n  labels: [unclosed\n",
+			want: "001.yaml",
+		},
+		{
+			name: "metadata that is not a mapping falls back to the index",
+			doc:  "kind: Pod\nmetadata: web\n",
+			want: "001.yaml",
+		},
+		{
+			name: "a document that is not a mapping falls back to the index",
+			doc:  "- kind: Pod\n  metadata:\n    name: web\n",
+			want: "001.yaml",
+		},
+		{
+			name: "comment-only documents are named by the index",
+			doc:  "# kind: Pod\n",
+			want: "001.yaml",
+		},
+		{
+			name: "directives and comments do not stop names being read",
+			doc:  "# Source: chart/templates/svc.yaml\n%YAML 1.2\n---\nkind: Service # the front door\nmetadata:\n  name: web\n",
+			want: "001-service-web.yaml",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			splitNamed(t, tt.doc, nil, splitFile{tt.want, tt.doc})
+		})
+	}
+}
+
+func TestSplitNameTemplate(t *testing.T) {
+	deployment := "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n  namespace: shop\n"
+	tests := []struct {
+		name, template, doc, want string
+	}{
+		{name: "kind", template: "{{.Kind}}", doc: deployment, want: "001-deployment.yaml"},
+		{name: "name", template: "{{.Name}}", doc: deployment, want: "001-web.yaml"},
+		{name: "namespace", template: "{{.Namespace}}", doc: deployment, want: "001-shop.yaml"},
+		{name: "API version", template: "{{.APIVersion}}", doc: deployment, want: "001-apps-v1.yaml"},
+		{
+			name:     "fields hold the values as written",
+			template: `{{if eq .Kind "Deployment"}}deploy{{end}}_{{.Name}}`,
+			doc:      deployment,
+			want:     "001-deploy_web.yaml",
+		},
+		{
+			name:     "absent fields are empty",
+			template: "{{.Kind}}-{{.Namespace}}",
+			doc:      "kind: Deployment\nmetadata:\n  name: web\n",
+			want:     "001-deployment.yaml",
+		},
+		{
+			name:     "invalid YAML leaves every field empty",
+			template: "x-{{.Kind}}",
+			doc:      "kind: Pod\nlabels: [unclosed\n",
+			want:     "001-x.yaml",
+		},
+		{
+			name:     "nothing rendered leaves just the index",
+			template: "{{.Kind}}",
+			doc:      "a: 1\n",
+			want:     "001.yaml",
+		},
+		{
+			name:     "the rendered name is lowercased and made safe",
+			template: "{{.Namespace}}/{{.Name}} Copy",
+			doc:      deployment,
+			want:     "001-shop-web-copy.yaml",
+		},
+		{name: "a .yaml ending is not doubled", template: "{{.Name}}.yaml", doc: deployment, want: "001-web.yaml"},
+		{name: "a .yml ending is kept", template: "{{.Name}}.yml", doc: deployment, want: "001-web.yml"},
+		{name: "endings are lowercased too", template: "{{.Name}}.YML", doc: deployment, want: "001-web.yml"},
+		{name: "other endings get .yaml", template: "{{.Name}}.json", doc: deployment, want: "001-web.json.yaml"},
+		{name: "an ending alone follows the index", template: "{{.Kind}}.yml", doc: "a: 1\n", want: "001.yml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			splitNamed(t, tt.doc, []string{"--name", tt.template}, splitFile{tt.want, tt.doc})
+		})
+	}
+}
+
+func TestSplitNameTemplateThatDoesNotParseIsAUsageError(t *testing.T) {
+	dir := t.TempDir()
+
+	got := runIn(t, dir, "kind: Pod\nmetadata:\n  name: web\n", "split", "--name", "{{.Kind")
+
+	if got.code != 2 || got.stdout != "" {
+		t.Errorf("got %+v, want exit 2 and empty stdout", got)
+	}
+	for _, want := range []string{"--name", "Usage: yeh split"} {
+		if !strings.Contains(got.stderr, want) {
+			t.Errorf("stderr is missing %q:\n%s", want, got.stderr)
+		}
+	}
+	assertFiles(t, dir, map[string]string{})
+}
+
+func TestSplitNameTemplateThatFailsForAnyDocumentWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	stdin := "kind: Pod\nmetadata:\n  name: a\n---\nkind: Pod\nmetadata:\n  name: b\n  namespace: shop\n"
+
+	got := runIn(t, dir, stdin, "split", "--name", "{{if .Namespace}}{{.Labels}}{{end}}")
+
+	if got.code != 1 || got.stdout != "" {
+		t.Errorf("got %+v, want exit 1 and empty stdout", got)
+	}
+	for _, want := range []string{"--name", "002", "Labels", "nothing was written"} {
+		if !strings.Contains(got.stderr, want) {
+			t.Errorf("stderr is missing %q:\n%s", want, got.stderr)
+		}
+	}
+	assertFiles(t, dir, map[string]string{})
+}
+
+func TestSplitNamesEachDocumentOfAStreamOnItsOwn(t *testing.T) {
+	stdin := "# Source: chart/templates/cm.yaml\n" +
+		"kind: ConfigMap\nmetadata:\n  name: settings\n  namespace: shop\n" +
+		"---\n" +
+		"a: 1\n" +
+		"---\n" +
+		"kind: Service\nmetadata: {name: \"web\"}   # flow style\n"
+
+	splitNamed(t, stdin, nil,
+		splitFile{"001-configmap-shop-settings.yaml", "# Source: chart/templates/cm.yaml\nkind: ConfigMap\nmetadata:\n  name: settings\n  namespace: shop\n"},
+		splitFile{"002.yaml", "a: 1\n"},
+		splitFile{"003-service-web.yaml", "kind: Service\nmetadata: {name: \"web\"}   # flow style\n"},
+	)
+}
+
 func TestSplitWritesEachDocumentToItsOwnFile(t *testing.T) {
 	splitStdin(t, "a: 1\n---\nb: 2\n", "a: 1\n", "b: 2\n")
 }
@@ -206,7 +414,11 @@ func TestSplitHelpDescribesItsFlags(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Fatalf("got %+v, want exit 0 and empty stderr", got)
 	}
-	for _, want := range []string{"Usage: yeh split [flags] [FILE...]", "-o, --output-dir DIR", "--force", "NNN.yaml", "stdin"} {
+	for _, want := range []string{
+		"Usage: yeh split [flags] [FILE...]", "-o, --output-dir DIR", "--force", "stdin",
+		"NNN-<kind>-<namespace>-<name>.yaml", "NNN.yaml",
+		"--name TPL", ".Kind", ".Name", ".Namespace", ".APIVersion", ".yml",
+	} {
 		if !strings.Contains(got.stdout, want) {
 			t.Errorf("split usage is missing %q:\n%s", want, got.stdout)
 		}
