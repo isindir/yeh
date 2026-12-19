@@ -98,18 +98,66 @@ func TestSplitIndexesDocumentsOfAllInputsInOrder(t *testing.T) {
 }
 
 func TestSplitWidensTheIndexWhenThereAreMoreThan999Documents(t *testing.T) {
+	for _, tt := range []struct {
+		count       int
+		first, last string
+	}{
+		{999, "001.yaml", "999.yaml"},
+		{1000, "0001.yaml", "1000.yaml"},
+	} {
+		t.Run(fmt.Sprint(tt.count), func(t *testing.T) {
+			dir := t.TempDir()
+
+			got := runIn(t, dir, strings.Repeat("---\nx: 1\n", tt.count), "split")
+
+			paths := strings.Fields(got.stdout)
+			if got.code != 0 || len(paths) != tt.count || paths[0] != tt.first || paths[len(paths)-1] != tt.last {
+				t.Fatalf("got exit %d and %d paths, want exit 0 and %s to %s", got.code, len(paths), tt.first, tt.last)
+			}
+			if n := len(files(t, dir)); n != tt.count {
+				t.Errorf("wrote %d files, want %d", n, tt.count)
+			}
+		})
+	}
+}
+
+func TestSplitOutputDirectoryThatIsAFileFailsBeforeWritingAnything(t *testing.T) {
 	dir := t.TempDir()
+	writeFile(t, dir, "out", "not a directory\n")
 
-	got := runIn(t, dir, strings.Repeat("---\nx: 1\n", 1000), "split")
+	got := runIn(t, dir, "a: 1\n", "split", "-o", "out")
 
-	paths := strings.Split(strings.TrimSuffix(got.stdout, "\n"), "\n")
-	if got.code != 0 || len(paths) != 1000 || paths[0] != "0001.yaml" || paths[999] != "1000.yaml" {
-		t.Fatalf("got exit %d and %d paths from %q to %q, want exit 0 and 0001.yaml to 1000.yaml",
-			got.code, len(paths), paths[0], paths[len(paths)-1])
+	if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "out") || strings.Contains(got.stderr, "already exists") {
+		t.Errorf("got %+v, want exit 1 with an error naming out that is not about existing files", got)
 	}
-	if n := len(files(t, dir)); n != 1000 {
-		t.Errorf("wrote %d files, want 1000", n)
+	assertFiles(t, dir, map[string]string{"out": "not a directory\n"})
+}
+
+func TestSplitForceReplacesASymlinkInsteadOfWritingThroughIt(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "target.txt", "keep me\n")
+	if err := os.Symlink("target.txt", filepath.Join(dir, "001.yaml")); err != nil {
+		t.Skip("symlinks unavailable:", err)
 	}
+
+	got := runIn(t, dir, "a: 1\n", "split", "--force")
+
+	assertOutput(t, got, "001.yaml\n")
+	assertFiles(t, dir, map[string]string{"001.yaml": "a: 1\n", "target.txt": "keep me\n"})
+}
+
+func TestSplitForceFailsBeforeWritingAnythingWhenATargetIsADirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "002.yaml"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	got := runIn(t, dir, "a: 1\n---\nb: 2\n", "split", "--force")
+
+	if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "002.yaml") {
+		t.Errorf("got %+v, want exit 1 with an error naming 002.yaml", got)
+	}
+	assertFiles(t, dir, map[string]string{})
 }
 
 func TestSplitRefusesToOverwriteFilesAndWritesNothing(t *testing.T) {
@@ -205,14 +253,39 @@ func TestSplitDocuments(t *testing.T) {
 			want:  []string{"# file header\n\n# section\na: 1\n", "b: 2\n"},
 		},
 		{
-			name:  "directives go with the document they precede",
+			name:  "directives go with the document they precede, which keeps its marker to stay valid",
 			input: "a: 1\n...\n%YAML 1.2\n%TAG !e! tag:e.com,2000:\n---\nb: !e!x 2\n",
-			want:  []string{"a: 1\n", "%YAML 1.2\n%TAG !e! tag:e.com,2000:\nb: !e!x 2\n"},
+			want:  []string{"a: 1\n", "%YAML 1.2\n%TAG !e! tag:e.com,2000:\n---\nb: !e!x 2\n"},
 		},
 		{
 			name:  "comments above directives go with them",
 			input: "a: 1\n...\n# about b\n%YAML 1.2\n\n---\nb: 2\n",
-			want:  []string{"a: 1\n", "# about b\n%YAML 1.2\n\nb: 2\n"},
+			want:  []string{"a: 1\n", "# about b\n%YAML 1.2\n\n---\nb: 2\n"},
+		},
+		{
+			name:  "a comment block below a marker that carries content goes with the next document",
+			input: "--- {a: 1}\n# about b\n---\nb: 2\n",
+			want:  []string{"--- {a: 1}\n", "# about b\nb: 2\n"},
+		},
+		{
+			name:  "comments below a marker that carries only a comment stay with it",
+			input: "--- # note\n# more\n---\nb: 2\n",
+			want:  []string{"--- # note\n# more\n", "b: 2\n"},
+		},
+		{
+			name:  "a byte order mark does not change ownership",
+			input: "\ufeff# header\n---\na: 1\n---\nb: 2\n",
+			want:  []string{"\ufeff# header\na: 1\n", "b: 2\n"},
+		},
+		{
+			name:  "a bare marker after a byte order mark is dropped",
+			input: "\ufeff---\na: 1\n---\nb: 2\n",
+			want:  []string{"a: 1\n", "b: 2\n"},
+		},
+		{
+			name:  "empty input writes nothing",
+			input: "",
+			want:  nil,
 		},
 		{
 			name:  "directives-end markers with content are kept",

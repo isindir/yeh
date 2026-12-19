@@ -127,9 +127,9 @@ A maintained fork named `yeh` (see ADR-0001). Highlighting is rebuilt on the `go
 - **Config.** YAML, with the location resolved in this order: `--config`, `YEH_CONFIG`, `$XDG_CONFIG_HOME/yeh/config.yaml`, `~/.config/yeh/config.yaml`. A missing file at a default location is not an error. A missing file given by flag or env var is an error. The schema has a top-level `color` and a `theme` mapping element names to styles. Each style has `fg`, `bg`, `bold`, `italic` and `underline`. Colors are names, 0–255, or `#rrggbb`. Unknown keys, elements or colors are errors. Partial themes merge over the defaults.
 - **Command line.** `yeh [flags] [FILE...]` highlights. `yeh split [-o DIR] [--name TPL] [--force] [FILE...]` splits. Global flags: `-h/--help`, `--version`, `-C/--color-output`, `-M/--monochrome-output`, `--config PATH`. The `yh` subcommands `help` and `version` are removed. `--version` comes from a build-time setting, falling back to Go build info.
 - **Splitting.**
-  - Document boundaries come from the lexer, and each split file is a byte slice of the original input. Nothing is re-serialized (the ADR for this lands with the splitting ticket).
+  - Document boundaries come from the lexer, and each split file is a byte slice of the original input. Nothing is re-serialized (see ADR-0003).
   - Comment ownership follows the adjacency rule in stories 39–43. When comments both follow one marker and sit directly above the next, with no content between, they stay with the first, which makes a comment-only document (story 55).
-  - Directives-end and document-end marker lines are dropped unless they carry content.
+  - Directives-end and document-end marker lines are dropped unless they carry content, or, for a directives-end marker, follow directives, which are invalid without one (story 43).
   - Names follow stories 46–50. The index is always prepended outside the template and is unique per run, so names within a run cannot collide.
   - Every target path is checked before anything is written. If any exists and `--force` is absent, the run fails with all clashing paths listed.
   - Whitespace-only documents are skipped and comment-only documents are written. The index counts from 1, and its width is at least 3 digits, wider when the document count needs it.

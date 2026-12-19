@@ -29,6 +29,7 @@ const (
 const stdinName = "-"
 
 var usage = `Usage: yeh [flags] [FILE...]
+       yeh split [flags] [FILE...]
 
 Highlight YAML from each FILE in order, or from stdin when no FILE is given
 or FILE is -.

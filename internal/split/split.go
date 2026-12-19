@@ -10,6 +10,8 @@ import (
 	"github.com/isindir/yeh/internal/lex"
 )
 
+const byteOrderMark = "\ufeff"
+
 // kind is what a line of the stream holds, as the lexer sees it.
 type kind int
 
@@ -26,12 +28,16 @@ const (
 type line struct {
 	start, end int
 	kind       kind
+	// carriesContent is set on a marker line with more than a comment after
+	// the marker.
+	carriesContent bool
 }
 
 // Documents returns the text of each document of src for its split file,
 // leaving out documents that hold only whitespace. Each is a copy of the
-// document's lines and its owned comments, without bare directives-end and
-// document-end marker lines.
+// document's lines and its owned comments, without bare document-end marker
+// lines, and without a bare directives-end marker line unless directives
+// precede it.
 func Documents(src string) []string {
 	lines := classify(src)
 	var docs []string
@@ -55,37 +61,45 @@ func Documents(src string) []string {
 	return appendDocument(docs, src, lines[from:])
 }
 
-// ownedFrom returns the first line of the document that starts at line k:
-// the directives before it, and the comment block directly above those or
-// above line k itself. Earlier comments stay with the previous document, as
-// do all comments when the previous document is only its marker and them.
-func ownedFrom(lines []line, k int) int {
-	gap := k
-	for gap > 0 && (lines[gap-1].kind == blank || lines[gap-1].kind == comment || lines[gap-1].kind == directive) {
-		gap--
+// ownedFrom returns the first line of the document that starts at line
+// first: the directives before it, and the comment block directly above
+// those or above that line itself. Earlier comments stay with the previous
+// document, as do all comments when the previous document has nothing but a
+// marker line without content above them.
+func ownedFrom(lines []line, first int) int {
+	between := first
+	for between > 0 && (lines[between-1].kind == blank || lines[between-1].kind == comment || lines[between-1].kind == directive) {
+		between--
 	}
-	from := k
-	for i := gap; i < k; i++ {
+	from := first
+	for i := between; i < first; i++ {
 		if lines[i].kind == directive {
 			from = i
 			break
 		}
 	}
-	if gap > 0 && lines[gap-1].kind == directivesEnd {
+	if above := between - 1; above >= 0 && lines[above].kind == directivesEnd && !lines[above].carriesContent {
 		return from
 	}
-	for from > gap && lines[from-1].kind == comment {
+	for from > between && lines[from-1].kind == comment {
 		from--
 	}
 	return from
 }
 
+// appendDocument appends the text of lines to docs, unless they hold only
+// whitespace once bare markers are dropped.
 func appendDocument(docs []string, src string, lines []line) []string {
 	var doc strings.Builder
+	hasDirectives := false
 	for _, l := range lines {
-		if text := src[l.start:l.end]; !isBare(l.kind, text) {
-			doc.WriteString(text)
+		text := src[l.start:l.end]
+		hasDirectives = hasDirectives || l.kind == directive
+		endsDirectives := l.kind == directivesEnd && hasDirectives
+		if isBare(l.kind, text) && !endsDirectives {
+			continue
 		}
+		doc.WriteString(text)
 	}
 	if strings.Trim(doc.String(), lex.Whitespace) == "" {
 		return docs
@@ -95,50 +109,59 @@ func appendDocument(docs []string, src string, lines []line) []string {
 
 // isBare reports whether text is a marker line with nothing else on it.
 func isBare(k kind, text string) bool {
-	text = strings.TrimRight(text, lex.Whitespace)
+	text = strings.Trim(text, lex.Whitespace)
 	return (k == directivesEnd && text == "---") || (k == documentEnd && text == "...")
 }
 
 // classify returns the lines of src with what each holds.
 func classify(src string) []line {
 	lines := splitLines(src)
-	text := lex.NewSource(src)
-	tokens := lexer.Tokenize(src)
-	type seen struct {
-		first             token.Type
-		firstAtStart, any bool
-		hasContent        bool
+	// The lexer takes a byte order mark for content, so it reads past one.
+	bom := len(src) - len(strings.TrimPrefix(src, byteOrderMark))
+	text := lex.NewSource(src[bom:])
+	tokens := lexer.Tokenize(src[bom:])
+	// lineStart is where text in column 0 of line i starts.
+	lineStart := func(i int) int { return max(lines[i].start, bom) }
+
+	type tokensOnLine struct {
+		found, firstAtStart bool
+		first               token.Type
+		// hasContent is set by any token but a comment or a marker.
+		hasContent bool
 	}
-	found := make([]seen, len(lines))
+	on := make([]tokensOnLine, len(lines))
 	i := 0
 	for _, sp := range lex.Locate(text, tokens) {
-		start, end := text.Offset(sp.Start), text.Offset(sp.End)
+		start, end := bom+text.Offset(sp.Start), bom+text.Offset(sp.End)
 		tk := tokens[sp.Token]
 		for i < len(lines) && lines[i].end <= start {
 			i++
 		}
 		for j := i; j < len(lines) && lines[j].start < end; j++ {
-			f := &found[j]
-			if !f.any {
-				f.any, f.first, f.firstAtStart = true, tk.Type, start == lines[j].start
+			o := &on[j]
+			if !o.found {
+				o.found, o.first, o.firstAtStart = true, tk.Type, start == lineStart(j)
 			}
-			if tk.Type != token.CommentType {
-				f.hasContent = true
+			switch tk.Type {
+			case token.CommentType, token.DocumentHeaderType, token.DocumentEndType:
+			default:
+				o.hasContent = true
 			}
 		}
 	}
 	for i, l := range lines {
-		f := found[i]
+		o := on[i]
+		lines[i].carriesContent = o.hasContent
 		switch {
 		case strings.Trim(src[l.start:l.end], lex.Whitespace) == "":
 			lines[i].kind = blank
-		case f.firstAtStart && f.first == token.DocumentHeaderType:
+		case o.firstAtStart && o.first == token.DocumentHeaderType:
 			lines[i].kind = directivesEnd
-		case f.firstAtStart && f.first == token.DocumentEndType:
+		case o.firstAtStart && o.first == token.DocumentEndType:
 			lines[i].kind = documentEnd
-		case f.firstAtStart && f.first == token.DirectiveType:
+		case o.firstAtStart && o.first == token.DirectiveType:
 			lines[i].kind = directive
-		case f.any && !f.hasContent:
+		case o.found && !o.hasContent:
 			lines[i].kind = comment
 		default:
 			lines[i].kind = content

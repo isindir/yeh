@@ -71,18 +71,12 @@ func runSplit(p Process, args []string) int {
 		paths[i] = filepath.Join(outputDir, fmt.Sprintf("%0*d.yaml", width, i+1))
 	}
 
-	if !*force {
-		clashes := 0
-		for _, path := range paths {
-			if _, err := os.Lstat(p.resolve(path)); !errors.Is(err, fs.ErrNotExist) {
-				reportError(p, fmt.Errorf("%s already exists", path))
-				clashes++
-			}
-		}
-		if clashes > 0 {
-			reportError(p, errors.New("nothing was written; use --force to overwrite"))
-			return exitFailure
-		}
+	if info, err := os.Stat(p.resolve(outputDir)); err == nil && !info.IsDir() {
+		reportError(p, fmt.Errorf("%s is not a directory", outputDir))
+		return exitFailure
+	}
+	if ok := checkTargets(p, paths, *force); !ok {
+		return exitFailure
 	}
 	if err := os.MkdirAll(p.resolve(outputDir), 0o755); err != nil {
 		reportError(p, err)
@@ -100,14 +94,45 @@ func runSplit(p Process, args []string) int {
 	return exitOK
 }
 
-// writeSplitFile writes doc to path, failing when path exists unless force is
-// set, so a file created since the check is not overwritten either.
-func writeSplitFile(path, doc string, force bool) (err error) {
-	mode := os.O_WRONLY | os.O_CREATE | os.O_EXCL
-	if force {
-		mode = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+// checkTargets reports every path that cannot be written: one that exists
+// unless force is set, a directory even then, and one that cannot be checked.
+func checkTargets(p Process, paths []string, force bool) (ok bool) {
+	ok = true
+	clash := false
+	for _, path := range paths {
+		info, err := os.Lstat(p.resolve(path))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			continue
+		case err != nil:
+			reportError(p, err)
+		case info.IsDir():
+			reportError(p, fmt.Errorf("%s is a directory", path))
+		case !force:
+			reportError(p, fmt.Errorf("%s already exists", path))
+			clash = true
+		default:
+			continue
+		}
+		ok = false
 	}
-	f, err := os.OpenFile(path, mode, 0o644)
+	if clash {
+		reportError(p, errors.New("nothing was written; use --force to overwrite"))
+	} else if !ok {
+		reportError(p, errors.New("nothing was written"))
+	}
+	return ok
+}
+
+// writeSplitFile writes doc to a new file at path. With force, a file or
+// symlink already there is removed first rather than written through.
+func writeSplitFile(path, doc string, force bool) (err error) {
+	if force {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}
