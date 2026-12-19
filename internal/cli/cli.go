@@ -29,12 +29,22 @@ const usage = `Usage: yeh [flags] [FILE...]
 Highlight YAML from each FILE in order, or from stdin when no FILE is given
 or FILE is -.
 
+Colors are applied only when stdout is a terminal and NO_COLOR is not set,
+unless -C or -M says otherwise.
+
 Flags:
-  -h, --help     show this help
-      --version  print the version
+  -C, --color-output       always apply colors, e.g. for less -R
+  -M, --monochrome-output  never apply colors
+  -h, --help               show this help
+      --version            print the version
+
+Environment:
+  NO_COLOR                 when set and not empty, never apply colors;
+                           -C and -M take precedence
 
 Commands:
-  split          split a stream into one file per document (not yet available)
+  split                    split a stream into one file per document
+                           (not yet available)
 `
 
 // Process is everything a run may touch.
@@ -48,6 +58,9 @@ type Process struct {
 	Dir string
 	// Version is the release version set at build time.
 	Version string
+	// StdoutIsTerminal reports whether Stdout is a terminal, which turns
+	// styles on in auto color mode.
+	StdoutIsTerminal bool
 }
 
 func (p Process) resolve(path string) string {
@@ -56,6 +69,20 @@ func (p Process) resolve(path string) string {
 	}
 	return filepath.Join(p.Dir, path)
 }
+
+func (p Process) getenv(key string) string {
+	value, _ := p.LookupEnv(key)
+	return value
+}
+
+// colorMode is whether highlighting applies styles.
+type colorMode int
+
+const (
+	colorAuto colorMode = iota // only when stdout is a terminal
+	colorAlways
+	colorNever
+)
 
 // Run executes yeh and returns its exit code.
 func Run(p Process) int {
@@ -66,6 +93,12 @@ func Run(p Process) int {
 	flags.BoolVar(&showHelp, "h", false, "")
 	flags.BoolVar(&showHelp, "help", false, "")
 	showVersion := flags.Bool("version", false, "")
+	var colorOutput bool
+	flags.BoolVar(&colorOutput, "C", false, "")
+	flags.BoolVar(&colorOutput, "color-output", false, "")
+	var monochromeOutput bool
+	flags.BoolVar(&monochromeOutput, "M", false, "")
+	flags.BoolVar(&monochromeOutput, "monochrome-output", false, "")
 
 	inputs, err := parseInterspersed(flags, p.Args)
 	if err != nil {
@@ -78,13 +111,28 @@ func Run(p Process) int {
 	if *showVersion {
 		return writeOrFail(p, resolveVersion(p.Version)+"\n")
 	}
+	if colorOutput && monochromeOutput {
+		_, _ = fmt.Fprintln(p.Stderr, "-C/--color-output and -M/--monochrome-output cannot be used together")
+		flags.Usage()
+		return exitUsage
+	}
 
 	if len(inputs) == 0 {
 		inputs = []string{stdinName}
 	}
+	mode := colorAuto
+	switch {
+	case colorOutput:
+		mode = colorAlways
+	case monochromeOutput:
+		mode = colorNever
+	case p.getenv("NO_COLOR") != "":
+		mode = colorNever
+	}
+	applyStyles := mode == colorAlways || (mode == colorAuto && p.StdoutIsTerminal)
 	code := exitOK
 	for _, name := range inputs {
-		if err := highlightInput(p, name); err != nil {
+		if err := highlightInput(p, name, applyStyles); err != nil {
 			reportError(p, err)
 			code = exitFailure
 		}
@@ -112,7 +160,7 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
-func highlightInput(p Process, name string) error {
+func highlightInput(p Process, name string, applyStyles bool) error {
 	r := p.Stdin
 	if name != stdinName {
 		f, err := os.Open(p.resolve(name))
@@ -125,6 +173,10 @@ func highlightInput(p Process, name string) error {
 	src, err := io.ReadAll(r)
 	if err != nil {
 		return fmt.Errorf("%s: %w", name, err)
+	}
+	if !applyStyles {
+		_, err := p.Stdout.Write(src)
+		return err
 	}
 	return render.Render(p.Stdout, string(src), theme.Default())
 }

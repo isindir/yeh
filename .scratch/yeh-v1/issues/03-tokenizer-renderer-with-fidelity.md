@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (`yeh` identity, flags and the test entry point)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `aurora` and the line heuristics are removed; `goccy/go-yaml` is the only runtime dependency
 - [x] Each element (key, string, number, bool, null, comment, block-scalar, anchor, alias, tag, document, indicator, invalid) renders in its default style from the spec
