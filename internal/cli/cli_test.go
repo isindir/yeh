@@ -45,6 +45,8 @@ func runWith(t *testing.T, adjust func(*cli.Process), args ...string) result {
 		Stderr:    &stderr,
 		LookupEnv: func(string) (string, bool) { return "", false },
 		Version:   testVersion,
+		// Most tests check styles, which auto color mode applies on terminals.
+		StdoutIsTerminal: true,
 	}
 	adjust(&p)
 	if p.Dir == "" {
@@ -189,7 +191,10 @@ func TestHelpFlagsPrintUsage(t *testing.T) {
 			if got.code != 0 || got.stderr != "" {
 				t.Fatalf("got %+v, want exit 0 and empty stderr", got)
 			}
-			for _, want := range []string{"Usage: yeh [flags] [FILE...]", "-h, --help", "--version", "stdin", "split"} {
+			for _, want := range []string{
+				"Usage: yeh [flags] [FILE...]", "-h, --help", "--version", "stdin", "split",
+				"-C, --color-output", "-M, --monochrome-output", "NO_COLOR",
+			} {
 				if !strings.Contains(got.stdout, want) {
 					t.Errorf("usage is missing %q:\n%s", want, got.stdout)
 				}

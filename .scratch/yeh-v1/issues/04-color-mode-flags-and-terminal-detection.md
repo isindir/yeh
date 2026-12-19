@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] With no flags and no `NO_COLOR`, styles are applied only when stdout is a terminal (standard library detection, no new dependency)
-- [ ] `-C`/`--color-output` forces styles; `-M`/`--monochrome-output` disables them; giving both is a usage error
-- [ ] Non-empty `NO_COLOR` disables styles; flags beat `NO_COLOR`
-- [ ] Terminal detection is injectable through the entry point so tests can cover both cases
-- [ ] Tests cover every combination of flag, `NO_COLOR` and terminal state
-- [ ] `--help` documents the flags and `NO_COLOR`
+- [x] With no flags and no `NO_COLOR`, styles are applied only when stdout is a terminal (standard library detection, no new dependency)
+- [x] `-C`/`--color-output` forces styles; `-M`/`--monochrome-output` disables them; giving both is a usage error
+- [x] Non-empty `NO_COLOR` disables styles; flags beat `NO_COLOR`
+- [x] Terminal detection is injectable through the entry point so tests can cover both cases
+- [x] Tests cover every combination of flag, `NO_COLOR` and terminal state
+- [x] `--help` documents the flags and `NO_COLOR`
