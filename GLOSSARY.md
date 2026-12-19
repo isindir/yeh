@@ -48,7 +48,7 @@ The mapping from every **Element** to its **Style**.
 _Avoid_: color scheme, palette
 
 **Color mode**:
-Whether **Highlighting** applies **Styles**: `auto` (only when writing to a terminal), `always`, or `never`.
+Whether **Highlighting** applies **Styles**: `auto` (only when writing to a terminal and `NO_COLOR` is not set), `always`, or `never`.
 _Avoid_: color setting
 
 ## Splitting
