@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
+	"strings"
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
@@ -37,12 +37,13 @@ type Config struct {
 	Theme theme.Theme
 }
 
-type file struct {
-	Color colorModeValue       `yaml:"color"`
-	Theme map[string]styleFile `yaml:"theme"`
+// fileSchema is what decoding a config file fills in.
+type fileSchema struct {
+	Color colorModeValue         `yaml:"color"`
+	Theme map[string]styleSchema `yaml:"theme"`
 }
 
-type styleFile struct {
+type styleSchema struct {
 	Fg        colorValue `yaml:"fg"`
 	Bg        colorValue `yaml:"bg"`
 	Bold      bool       `yaml:"bold"`
@@ -50,7 +51,7 @@ type styleFile struct {
 	Underline bool       `yaml:"underline"`
 }
 
-func (s styleFile) style() theme.Style {
+func (s styleSchema) style() theme.Style {
 	return theme.Style{
 		Fg:        theme.Color(s.Fg),
 		Bg:        theme.Color(s.Bg),
@@ -60,26 +61,70 @@ func (s styleFile) style() theme.Style {
 	}
 }
 
-var attributes = []string{"bold", "italic", "underline"}
+// styleKeys are the keys a style takes, matching styleSchema's fields; all
+// but fg and bg are attributes.
+var (
+	styleKeys  = []string{"fg", "bg", "bold", "italic", "underline"}
+	attributes = styleKeys[2:]
+)
+
+// Help describes the config file in yeh's usage.
+var Help = `Config file:
+  Read from --config PATH, else YEH_CONFIG, else
+  $XDG_CONFIG_HOME/yeh/config.yaml when XDG_CONFIG_HOME is an absolute
+  path, else ~/.config/yeh/config.yaml. It may set the color mode and
+  restyle elements; elements it leaves out keep their style:
+
+    color: auto            # auto, always or never
+    theme:
+      key: {fg: bright-red, bold: true}
+      string: {fg: 214}    # 0-255
+      comment: {fg: "#808080", italic: true}
+
+` + wrap("Styles take "+joinNames(styleKeys)+". Elements: "+joinNames(theme.ElementNames())+".", "  ", 72)
+
+// joinNames lists names the way a sentence does: "a, b and c".
+func joinNames(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// wrap breaks text into lines of at most width bytes, each starting with
+// indent.
+func wrap(text, indent string, width int) string {
+	var b strings.Builder
+	line := indent
+	for _, word := range strings.Fields(text) {
+		if line != indent && len(line)+1+len(word) > width {
+			b.WriteString(line + "\n")
+			line = indent
+		}
+		if line != indent {
+			line += " "
+		}
+		line += word
+	}
+	return b.String() + line + "\n"
+}
 
 // Load reads the config file named by flagPath, else by YEH_CONFIG, else at
-// the default location, resolving a relative path against dir. It returns the
+// the default location, at the path resolve gives for it. It returns the
 // defaults when the default location has no config file.
-func Load(flagPath, dir string, lookupEnv func(string) (string, bool)) (Config, error) {
+func Load(flagPath string, resolve func(path string) string, lookupEnv func(string) (string, bool)) (Config, error) {
 	cfg := Config{Theme: theme.Default()}
-	path, optional := locate(flagPath, lookupEnv)
+	path, source := locate(flagPath, lookupEnv)
 	if path == "" {
 		return cfg, nil
 	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, path)
-	}
+	path = resolve(path)
 	data, err := os.ReadFile(path)
-	if optional && errors.Is(err, fs.ErrNotExist) {
+	if source == defaultLocation && errors.Is(err, fs.ErrNotExist) {
 		return cfg, nil
 	}
 	if err != nil {
-		return Config{}, err
+		return Config{}, fmt.Errorf("config file from %s: %w", source, err)
 	}
 	f, err := parse(data)
 	if err != nil {
@@ -97,31 +142,35 @@ func Load(flagPath, dir string, lookupEnv func(string) (string, bool)) (Config, 
 	return cfg, nil
 }
 
-// locate returns the config file's path, and whether it may be missing, or ""
-// when the environment names no config directory. A relative XDG_CONFIG_HOME
-// is ignored.
-func locate(flagPath string, lookupEnv func(string) (string, bool)) (path string, optional bool) {
+// defaultLocation is the source of a config file that no flag or variable
+// names, which may be missing.
+const defaultLocation = "the default location"
+
+// locate returns the config file's path and what named it, or "" when the
+// environment names no config directory. A relative XDG_CONFIG_HOME is
+// ignored.
+func locate(flagPath string, lookupEnv func(string) (string, bool)) (path, source string) {
 	if flagPath != "" {
-		return flagPath, false
+		return flagPath, "--config"
 	}
 	if env, _ := lookupEnv("YEH_CONFIG"); env != "" {
-		return env, false
+		return env, "YEH_CONFIG"
 	}
 	dir, _ := lookupEnv("XDG_CONFIG_HOME")
 	if !filepath.IsAbs(dir) {
 		home, _ := lookupEnv("HOME")
 		if home == "" {
-			return "", true
+			return "", defaultLocation
 		}
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "yeh", "config.yaml"), true
+	return filepath.Join(dir, "yeh", "config.yaml"), defaultLocation
 }
 
-func parse(data []byte) (file, error) {
+func parse(data []byte) (fileSchema, error) {
 	doc, err := parser.ParseBytes(data, 0)
 	if err != nil {
-		return file{}, err
+		return fileSchema{}, err
 	}
 	if len(doc.Docs) > 1 {
 		second := doc.Docs[1]
@@ -129,37 +178,84 @@ func parse(data []byte) (file, error) {
 		if second.Start != nil {
 			tk = second.Start
 		}
-		return file{}, &configError{tk: tk, msg: "the config file must hold one document"}
+		return fileSchema{}, &configError{tk: tk, msg: "the config file must hold one document"}
 	}
 	if len(doc.Docs) == 1 {
-		if err := check(doc.Docs[0].Body); err != nil {
-			return file{}, err
+		if err := newChecker(doc.Docs[0].Body).firstMistake(); err != nil {
+			return fileSchema{}, err
 		}
 	}
-	var f file
+	var f fileSchema
 	if err := yaml.UnmarshalWithOptions(data, &f, yaml.Strict()); err != nil {
-		return file{}, err
+		return fileSchema{}, err
 	}
 	return f, nil
 }
 
-// check finds the mistakes that decoding cannot report: unknown element
+// checker finds the mistakes that decoding cannot report: unknown element
 // names, which decoding into a map accepts, values left empty, which decoding
-// cannot tell apart from values left out, and attributes that are not bools,
-// whose decoding errors cannot name the attribute.
-func check(body ast.Node) error {
-	top, ok := body.(*ast.MappingNode)
+// cannot tell apart from values left out, and attributes or styles of the
+// wrong kind, whose decoding errors cannot name the attribute or element.
+type checker struct {
+	body    ast.Node
+	anchors map[string]ast.Node
+}
+
+func newChecker(body ast.Node) *checker {
+	c := &checker{body: body, anchors: map[string]ast.Node{}}
+	ast.Walk(c, body)
+	return c
+}
+
+// Visit records every anchor, so that aliases can be followed.
+func (c *checker) Visit(node ast.Node) ast.Visitor {
+	if anchor, ok := node.(*ast.AnchorNode); ok {
+		c.anchors[anchor.Name.GetToken().Value] = anchor.Value
+	}
+	return c
+}
+
+// resolve returns the value node stands for, through anchors and aliases. An
+// alias to an unknown anchor is returned as it is, for decoding to report.
+func (c *checker) resolve(node ast.Node) ast.Node {
+	for {
+		switch n := node.(type) {
+		case *ast.AnchorNode:
+			node = n.Value
+		case *ast.AliasNode:
+			target, ok := c.anchors[n.Value.GetToken().Value]
+			if !ok {
+				return n
+			}
+			node = target
+		default:
+			return node
+		}
+	}
+}
+
+// site is where node is written: past an anchor, but not through an alias.
+func site(node ast.Node) ast.Node {
+	if anchor, ok := node.(*ast.AnchorNode); ok {
+		return anchor.Value
+	}
+	return node
+}
+
+// firstMistake returns the first mistake in the body, or nil.
+func (c *checker) firstMistake() error {
+	top, ok := c.body.(*ast.MappingNode)
 	if !ok {
 		return nil
 	}
 	for _, entry := range top.Values {
-		switch entry.Key.GetToken().Value {
+		switch keyName(entry) {
 		case "color":
-			if isNull(entry.Value) {
+			if isNull(c.resolve(entry.Value)) {
 				return errorAt(entry.Key, "color has no value; want auto, always or never")
 			}
 		case "theme":
-			if err := checkTheme(entry.Value); err != nil {
+			if err := c.checkTheme(entry.Value); err != nil {
 				return err
 			}
 		}
@@ -167,58 +263,60 @@ func check(body ast.Node) error {
 	return nil
 }
 
-func checkTheme(node ast.Node) error {
-	switch th := node.(type) {
+func (c *checker) checkTheme(node ast.Node) error {
+	switch th := c.resolve(node).(type) {
 	case *ast.NullNode:
 		return nil
 	case *ast.MappingNode:
 		for _, el := range th.Values {
-			if err := checkElement(el); err != nil {
+			if err := c.checkElement(el); err != nil {
 				return err
 			}
 		}
 		return nil
 	default:
-		return errorAt(node, "theme must map element names to styles")
+		return errorAt(site(node), "theme must map element names to styles")
 	}
 }
 
-func checkElement(entry *ast.MappingValueNode) error {
-	name := entry.Key.GetToken().Value
+func (c *checker) checkElement(entry *ast.MappingValueNode) error {
+	name := keyName(entry)
 	if _, ok := theme.ElementNamed(name); !ok || !isPlainKey(entry.Key) {
 		return errorAt(entry.Key, fmt.Sprintf("unknown element %q", name))
 	}
-	value := entry.Value
-	if anchor, ok := value.(*ast.AnchorNode); ok {
-		value = anchor.Value
-	}
+	value := c.resolve(entry.Value)
 	if _, ok := value.(*ast.AliasNode); ok {
 		return nil
 	}
 	style, ok := value.(*ast.MappingNode)
 	if !ok {
-		return errorAt(entry.Key, fmt.Sprintf("style of %s must be a mapping of fg, bg, bold, italic and underline", name))
+		return errorAt(entry.Key, fmt.Sprintf("style of %s must be a mapping of %s", name, joinNames(styleKeys)))
 	}
 	for _, attr := range style.Values {
-		key := attr.Key.GetToken().Value
+		key := keyName(attr)
+		value := c.resolve(attr.Value)
 		switch {
-		case (key == "fg" || key == "bg") && isNull(attr.Value):
+		case (key == "fg" || key == "bg") && isNull(value):
 			return errorAt(attr.Key, key+` has no color; quote "#rrggbb" colors, since an unquoted # starts a comment`)
-		case slices.Contains(attributes, key) && isNull(attr.Value):
+		case slices.Contains(attributes, key) && isNull(value):
 			return errorAt(attr.Key, key+" has no value; want true or false")
-		case slices.Contains(attributes, key) && !isBoolOrAlias(attr.Value):
-			return errorAt(attr.Value, fmt.Sprintf("invalid %s %q: want true or false", key, text(attr.Value)))
+		case slices.Contains(attributes, key) && !isBool(value):
+			return errorAt(site(attr.Value), fmt.Sprintf("invalid %s %q: want true or false", key, text(value)))
 		}
 	}
 	return nil
 }
+
+func keyName(entry *ast.MappingValueNode) string { return entry.Key.GetToken().Value }
 
 func isNull(node ast.Node) bool {
 	_, ok := node.(*ast.NullNode)
 	return ok
 }
 
-func isBoolOrAlias(node ast.Node) bool {
+// isBool reports whether node is a bool, or an alias to an unknown anchor,
+// which decoding reports.
+func isBool(node ast.Node) bool {
 	switch node.(type) {
 	case *ast.BoolNode, *ast.AliasNode:
 		return true
@@ -253,38 +351,20 @@ func (m *colorModeValue) UnmarshalYAML(node ast.Node) error {
 
 type colorValue theme.Color
 
+// UnmarshalYAML parses the source text of node, since YAML reads numbers such
+// as 010 as octal.
 func (c *colorValue) UnmarshalYAML(node ast.Node) error {
-	color, ok := parseColor(node)
+	var color theme.Color
+	ok := false
+	switch node.(type) {
+	case *ast.IntegerNode, *ast.StringNode:
+		color, ok = theme.ParseColor(text(node))
+	}
 	if !ok {
 		return errorAt(node, fmt.Sprintf(`invalid color %q: want a name such as bright-red, a number 0–255 or "#rrggbb"`, text(node)))
 	}
 	*c = colorValue(color)
 	return nil
-}
-
-// parseColor reads a color name, a decimal 256-color number or "#rrggbb".
-func parseColor(node ast.Node) (theme.Color, bool) {
-	switch n := node.(type) {
-	case *ast.IntegerNode:
-		// YAML reads 010 as octal, so the number is read from the source text.
-		digits := n.GetToken().Value
-		if len(digits) > 1 && digits[0] == '0' {
-			return theme.Color{}, false
-		}
-		if v, err := strconv.ParseUint(digits, 10, 8); err == nil {
-			return theme.Indexed(uint8(v)), true
-		}
-	case *ast.StringNode:
-		if c, ok := theme.ColorNamed(n.Value); ok {
-			return c, true
-		}
-		if len(n.Value) == len("#rrggbb") && n.Value[0] == '#' {
-			if v, err := strconv.ParseUint(n.Value[1:], 16, 32); err == nil {
-				return theme.RGB(uint8(v>>16), uint8(v>>8), uint8(v)), true
-			}
-		}
-	}
-	return theme.Color{}, false
 }
 
 // text is how node reads in the config file.

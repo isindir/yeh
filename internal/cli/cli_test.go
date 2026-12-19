@@ -195,6 +195,7 @@ func TestHelpFlagsPrintUsage(t *testing.T) {
 				"Usage: yeh [flags] [FILE...]", "-h, --help", "--version", "stdin", "split",
 				"-C, --color-output", "-M, --monochrome-output", "NO_COLOR",
 				"--config PATH", "YEH_CONFIG", "$XDG_CONFIG_HOME/yeh/config.yaml", "~/.config/yeh/config.yaml",
+				"fg, bg, bold, italic and underline", "block-scalar", "indicator and invalid.",
 			} {
 				if !strings.Contains(got.stdout, want) {
 					t.Errorf("usage is missing %q:\n%s", want, got.stdout)

@@ -25,7 +25,7 @@ const (
 // stdinName is the file argument that means standard input.
 const stdinName = "-"
 
-const usage = `Usage: yeh [flags] [FILE...]
+var usage = `Usage: yeh [flags] [FILE...]
 
 Highlight YAML from each FILE in order, or from stdin when no FILE is given
 or FILE is -.
@@ -47,22 +47,7 @@ Environment:
   YEH_CONFIG               read the config file at this path; --config
                            takes precedence
 
-Config file:
-  Read from --config PATH, else YEH_CONFIG, else
-  $XDG_CONFIG_HOME/yeh/config.yaml when XDG_CONFIG_HOME is an absolute
-  path, else ~/.config/yeh/config.yaml. It may set the color mode and
-  restyle elements; elements it leaves out keep their style:
-
-    color: auto            # auto, always or never
-    theme:
-      key: {fg: bright-red, bold: true}
-      string: {fg: 214}    # 0-255
-      comment: {fg: "#808080", italic: true}
-
-  Styles take fg, bg, bold, italic and underline. Elements: key, string,
-  number, bool, null, comment, block-scalar, anchor, alias, tag, document,
-  indicator, invalid.
-
+` + config.Help + `
 Commands:
   split                    split a stream into one file per document
                            (not yet available)
@@ -134,7 +119,7 @@ func Run(p Process) int {
 	if len(inputs) == 0 {
 		inputs = []string{stdinName}
 	}
-	cfg, err := config.Load(*configPath, p.Dir, p.LookupEnv)
+	cfg, err := config.Load(*configPath, p.resolve, p.LookupEnv)
 	if err != nil {
 		reportError(p, err)
 		return exitFailure

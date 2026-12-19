@@ -81,6 +81,7 @@ func TestConfigStyleForms(t *testing.T) {
 		{"fg: 0", "\x1b[38;5;0m"},
 		{"fg: 208", "\x1b[38;5;208m"},
 		{"fg: 255", "\x1b[38;5;255m"},
+		{`fg: "208"`, "\x1b[38;5;208m"},
 		{`fg: "#ff8000"`, "\x1b[38;2;255;128;0m"},
 		{`fg: "#FF8000"`, "\x1b[38;2;255;128;0m"},
 		{"bg: blue", "\x1b[44m"},
@@ -206,14 +207,20 @@ func TestInvalidConfigFailsNamingTheProblemAndWhereItIs(t *testing.T) {
 		{"unknown style key", "theme:\n  key: {colr: red}\n", `2:9: unknown field "colr"`},
 		{"unknown color name", "theme:\n  key: {fg: brigth-red}\n", `2:13: invalid color "brigth-red": ` + wantColor},
 		{"color number out of range", "theme:\n  key: {bg: 256}\n", `2:13: invalid color "256": ` + wantColor},
+		{"color with a trailing comment", "theme:\n  key:\n    bg: 300 # orange\n", `3:9: invalid color "300": ` + wantColor},
 		{"negative color number", "theme:\n  key: {bg: -1}\n", `2:13: invalid color "-1": ` + wantColor},
 		{"short hex color", "theme:\n  key: {fg: \"#f80\"}\n", `2:13: invalid color "#f80": ` + wantColor},
 		{"unquoted hex color", "theme:\n  key:\n    fg: #ff8000\n", `3:5: fg has no color; quote "#rrggbb" colors, since an unquoted # starts a comment`},
 		{"hex color number", "theme:\n  key: {fg: 0x10}\n", `2:13: invalid color "0x10": ` + wantColor},
 		{"color number with a leading zero", "theme:\n  key: {fg: 010}\n", `2:13: invalid color "010": ` + wantColor},
+		{"quoted color number with a leading zero", "theme:\n  key: {fg: \"010\"}\n", `2:13: invalid color "010": ` + wantColor},
+		{"color number with a fraction", "theme:\n  key: {fg: 1.5}\n", `2:13: invalid color "1.5": ` + wantColor},
 		{"octal color number", "theme:\n  key: {fg: 0o17}\n", `2:13: invalid color "0o17": ` + wantColor},
 		{"color number with underscore", "theme:\n  key: {fg: 1_0}\n", `2:13: invalid color "1_0": ` + wantColor},
 		{"attribute not a bool", "theme:\n  key: {bold: maybe}\n", `2:15: invalid bold "maybe": want true or false`},
+		{"anchored attribute not a bool", "theme:\n  key: {bold: &b maybe}\n", `2:18: invalid bold "maybe": want true or false`},
+		{"aliased attribute not a bool", "theme:\n  key: {fg: &m maybe}\n  string: {bold: *m}\n", `3:18: invalid bold "maybe": want true or false`},
+		{"element aliasing a scalar", "color: &c auto\ntheme:\n  key: *c\n", `3:3: style of key must be a mapping of fg, bg, bold, italic and underline`},
 		{"empty attribute", "theme:\n  key:\n    underline:\n", `3:5: underline has no value; want true or false`},
 		{"empty color mode", "color:\n", `1:1: color has no value; want auto, always or never`},
 		{"sequence at the top", "- color\n", `1:1: sequence was used where mapping is expected`},
@@ -295,8 +302,9 @@ func TestMissingConfigFileNamedByFlagOrEnvironmentFails(t *testing.T) {
 		"YEH_CONFIG": runWithEnv(t, map[string]string{"YEH_CONFIG": missing}, "foo: bar\n"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got.code != 1 || got.stdout != "" || !strings.HasPrefix(got.stderr, "yeh: ") || !strings.Contains(got.stderr, missing) {
-				t.Errorf("got %+v, want exit 1, no stdout and an error naming %s", got, missing)
+			prefix := "yeh: config file from " + name + ": "
+			if got.code != 1 || got.stdout != "" || !strings.HasPrefix(got.stderr, prefix) || !strings.Contains(got.stderr, missing) {
+				t.Errorf("got %+v, want exit 1, no stdout and an error starting %q and naming %s", got, prefix, missing)
 			}
 		})
 	}

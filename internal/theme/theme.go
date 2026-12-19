@@ -2,6 +2,7 @@
 package theme
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -45,13 +46,12 @@ var elementNames = [elementCount]string{
 
 // ElementNamed returns the element a config file calls name.
 func ElementNamed(name string) (Element, bool) {
-	for el, n := range elementNames {
-		if n == name {
-			return Element(el), true
-		}
-	}
-	return 0, false
+	el := slices.Index(elementNames[:], name)
+	return Element(el), el >= 0
 }
+
+// ElementNames returns the name of every element, in order.
+func ElementNames() []string { return slices.Clone(elementNames[:]) }
 
 type colorKind uint8
 
@@ -93,12 +93,23 @@ var basicNames = [16]string{
 	"bright-blue", "bright-magenta", "bright-cyan", "bright-white",
 }
 
-// ColorNamed returns the standard terminal color called name.
-func ColorNamed(name string) (Color, bool) {
-	for n, basicName := range basicNames {
-		if basicName == name {
-			return Basic(uint8(n)), true
+// ParseColor reads a standard color name such as bright-red, a decimal
+// 256-color number without leading zeros, or "#rrggbb".
+func ParseColor(s string) (Color, bool) {
+	if n := slices.Index(basicNames[:], s); n >= 0 {
+		return Basic(uint8(n)), true
+	}
+	if len(s) == len("#rrggbb") && s[0] == '#' {
+		if v, err := strconv.ParseUint(s[1:], 16, 32); err == nil {
+			return RGB(uint8(v>>16), uint8(v>>8), uint8(v)), true
 		}
+		return Color{}, false
+	}
+	if len(s) > 1 && s[0] == '0' {
+		return Color{}, false
+	}
+	if v, err := strconv.ParseUint(s, 10, 8); err == nil {
+		return Indexed(uint8(v)), true
 	}
 	return Color{}, false
 }
@@ -115,16 +126,16 @@ func (c Color) params(background bool) string {
 		}
 		return strconv.Itoa(base + int(c.n))
 	case indexed:
-		return extended(background) + ";5;" + strconv.Itoa(int(c.n))
+		return extendedColorParam(background) + ";5;" + strconv.Itoa(int(c.n))
 	case rgb:
-		return extended(background) + ";2;" + strconv.Itoa(int(c.r)) + ";" + strconv.Itoa(int(c.g)) + ";" + strconv.Itoa(int(c.b))
+		return extendedColorParam(background) + ";2;" + strconv.Itoa(int(c.r)) + ";" + strconv.Itoa(int(c.g)) + ";" + strconv.Itoa(int(c.b))
 	default:
 		return ""
 	}
 }
 
-// extended is the parameter that introduces a 256-color or 24-bit color.
-func extended(background bool) string {
+// extendedColorParam is the parameter that introduces a 256-color or 24-bit color.
+func extendedColorParam(background bool) string {
 	if background {
 		return "48"
 	}
