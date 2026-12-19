@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Tokenizer renderer with fidelity)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] With no flags and no `NO_COLOR`, styles are applied only when stdout is a terminal (standard library detection, no new dependency)
 - [x] `-C`/`--color-output` forces styles; `-M`/`--monochrome-output` disables them; giving both is a usage error
