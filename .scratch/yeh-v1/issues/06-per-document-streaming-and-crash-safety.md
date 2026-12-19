@@ -4,7 +4,7 @@
 
 **Blocked by:** 03 (Tokenizer renderer with fidelity)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Input is cut into documents at column-0 directives-end and document-end markers; each document is rendered and flushed as soon as it completes
 - [x] When no line arrives for 100 ms, the part of a document read so far is written, so `kubectl get -w` objects show without waiting for the next event's directives-end marker

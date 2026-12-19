@@ -62,8 +62,8 @@ A file produced by **Splitting** that holds exactly one **Document** and its **O
 _Avoid_: output file, chunk
 
 **Owned comment**:
-A **Comment** that belongs to a **Document** when **Splitting**, including a block of **Comments** written directly above that **Document**'s **Directives-end marker**.
+A **Comment** that belongs to a **Document** when **Splitting**, including a block of **Comments** written directly above that **Document**'s **Directives-end marker**, unless the previous **Document** holds nothing but its marker and those **Comments**.
 
 **Index**:
-The position of a **Document** in the **Stream**, which prefixes every **Split file** name.
+The position of a **Document** among those written by one run of **Splitting**, counting from 1 across all inputs, which prefixes every **Split file** name.
 _Avoid_: counter, sequence number

@@ -18,7 +18,8 @@ Single-context repo:
 ├── GLOSSARY.md
 ├── docs/adr/
 │   ├── 0001-fork-as-yeh.md
-│   └── 0002-tokenizer-with-own-renderer.md
+│   ├── 0002-tokenizer-with-own-renderer.md
+│   └── 0003-split-by-copying-text.md
 └── internal/
 ```
 

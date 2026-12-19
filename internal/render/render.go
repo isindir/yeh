@@ -11,6 +11,7 @@ import (
 	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
+	"github.com/isindir/yeh/internal/lex"
 	"github.com/isindir/yeh/internal/theme"
 )
 
@@ -29,7 +30,7 @@ type span struct {
 // styles go but never what text is written, so fidelity holds even where the
 // lexer's view of the input is wrong.
 func Render(w io.Writer, src string, th theme.Theme) error {
-	text := newSource(src)
+	text := lex.NewSource(src)
 	tokens := lexer.Tokenize(src)
 	spans := locate(text, tokens)
 	if errToken, ok := firstSyntaxError(tokens); ok {
@@ -39,7 +40,7 @@ func Render(w io.Writer, src string, th theme.Theme) error {
 	out := &styler{w: bufio.NewWriter(w)}
 	cursor := 0
 	for _, sp := range spans {
-		start, end := text.offsets[sp.start], text.offsets[sp.end]
+		start, end := text.Offset(sp.start), text.Offset(sp.end)
 		out.plain(src[cursor:start])
 		out.styled(src[start:end], th[sp.element].SGR())
 		cursor = end
@@ -48,28 +49,19 @@ func Render(w io.Writer, src string, th theme.Theme) error {
 	return out.finish()
 }
 
-func locate(text source, tokens token.Tokens) []span {
+func locate(text lex.Source, tokens token.Tokens) []span {
 	var spans []span
-	cursor := 0
-	for i, tk := range tokens {
-		visible := []rune(strings.Trim(tk.Origin, whitespace))
-		if len(visible) == 0 {
-			continue
-		}
-		start, end, ok := text.find(tk, visible, cursor)
-		if !ok {
-			continue
-		}
+	for _, found := range lex.Locate(text, tokens) {
+		tk, start, end := tokens[found.Token], found.Start, found.End
 		el := element(tk)
-		if br := text.lastLineBreak(start, end); el == theme.Key && br >= 0 {
+		if br := text.LastLineBreak(start, end); el == theme.Key && br >= 0 {
 			// An implicit key is one line, so earlier lines are the value the
 			// lexer ran on into the next key.
 			value, _ := scalarElement(tk)
-			spans = append(spans, span{start: start, end: br, element: value, token: i})
+			spans = append(spans, span{start: start, end: br, element: value, token: found.Token})
 			start = br + 1
 		}
-		spans = append(spans, span{start: start, end: end, element: el, token: i})
-		cursor = end
+		spans = append(spans, span{start: start, end: end, element: el, token: found.Token})
 	}
 	return spans
 }
@@ -156,7 +148,7 @@ func largestMapping(tokens token.Tokens) int {
 // flagInvalid styles visible text as invalid from the token at errToken to the
 // end of that line. A whitespace-only error token, such as a tab used for
 // indentation, flags the visible text that follows it.
-func flagInvalid(text source, spans []span, errToken int) []span {
+func flagInvalid(text lex.Source, spans []span, errToken int) []span {
 	first := len(spans)
 	for i, sp := range spans {
 		if sp.token >= errToken {
@@ -167,7 +159,7 @@ func flagInvalid(text source, spans []span, errToken int) []span {
 	if first == len(spans) {
 		return spans
 	}
-	end := text.lineEnd(spans[first].start)
+	end := text.LineEnd(spans[first].start)
 	flagged := append([]span(nil), spans[:first]...)
 	for _, sp := range spans[first:] {
 		switch {
@@ -206,16 +198,16 @@ func (s *styler) styled(text, sgr string) {
 		return
 	}
 	for text != "" {
-		rest := strings.TrimLeft(text, whitespace)
+		rest := strings.TrimLeft(text, lex.Whitespace)
 		s.plain(text[:len(text)-len(rest)])
 		if rest == "" {
 			return
 		}
-		end := strings.IndexAny(rest, lineBreaks)
+		end := strings.IndexAny(rest, lex.LineBreaks)
 		if end < 0 {
 			end = len(rest)
 		}
-		visible := strings.TrimRight(rest[:end], whitespace)
+		visible := strings.TrimRight(rest[:end], lex.Whitespace)
 		if s.open != sgr {
 			s.close()
 			_, _ = s.w.WriteString(sgr)

@@ -1,0 +1,336 @@
+package cli_test
+
+import (
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// files returns the content of every file under dir by slash-separated
+// relative path.
+func files(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	found := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		found[filepath.ToSlash(rel)] = string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func assertFiles(t *testing.T, dir string, want map[string]string) {
+	t.Helper()
+	got := files(t, dir)
+	for _, name := range slices.Sorted(maps.Keys(want)) {
+		if got[name] != want[name] {
+			t.Errorf("%s holds %q, want %q", name, got[name], want[name])
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(got)) {
+		if _, ok := want[name]; !ok {
+			t.Errorf("unexpected file %s holding %q", name, got[name])
+		}
+	}
+}
+
+// splitStdin runs yeh split in a new directory with stdin and checks that it
+// succeeds, printing the written paths in order and writing exactly want.
+func splitStdin(t *testing.T, stdin string, want ...string) {
+	t.Helper()
+	dir := t.TempDir()
+	got := runIn(t, dir, stdin, "split")
+
+	wantFiles := map[string]string{}
+	var wantPaths strings.Builder
+	for i, content := range want {
+		name := fmt.Sprintf("%03d.yaml", i+1)
+		wantFiles[name] = content
+		wantPaths.WriteString(name + "\n")
+	}
+	assertOutput(t, got, wantPaths.String())
+	assertFiles(t, dir, wantFiles)
+}
+
+func TestSplitWritesEachDocumentToItsOwnFile(t *testing.T) {
+	splitStdin(t, "a: 1\n---\nb: 2\n", "a: 1\n", "b: 2\n")
+}
+
+func TestSplitWritesToTheOutputDirectoryCreatingIt(t *testing.T) {
+	for _, flag := range []string{"-o", "--output-dir"} {
+		t.Run(flag, func(t *testing.T) {
+			dir := t.TempDir()
+
+			got := runIn(t, dir, "a: 1\n---\nb: 2\n", "split", flag, "out/nested")
+
+			assertOutput(t, got, "out/nested/001.yaml\nout/nested/002.yaml\n")
+			assertFiles(t, dir, map[string]string{"out/nested/001.yaml": "a: 1\n", "out/nested/002.yaml": "b: 2\n"})
+		})
+	}
+}
+
+func TestSplitIndexesDocumentsOfAllInputsInOrder(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "a.yaml", "a: 1\n---\na: 2\n")
+	writeFile(t, dir, "b.yaml", "b: 1\n")
+
+	got := runIn(t, dir, "s: 1\n", "split", "-o", "out", "a.yaml", "-", "b.yaml")
+
+	assertOutput(t, got, "out/001.yaml\nout/002.yaml\nout/003.yaml\nout/004.yaml\n")
+	assertFiles(t, filepath.Join(dir, "out"), map[string]string{
+		"001.yaml": "a: 1\n", "002.yaml": "a: 2\n", "003.yaml": "s: 1\n", "004.yaml": "b: 1\n",
+	})
+}
+
+func TestSplitWidensTheIndexWhenThereAreMoreThan999Documents(t *testing.T) {
+	for _, tt := range []struct {
+		count       int
+		first, last string
+	}{
+		{999, "001.yaml", "999.yaml"},
+		{1000, "0001.yaml", "1000.yaml"},
+	} {
+		t.Run(fmt.Sprint(tt.count), func(t *testing.T) {
+			dir := t.TempDir()
+
+			got := runIn(t, dir, strings.Repeat("---\nx: 1\n", tt.count), "split")
+
+			paths := strings.Fields(got.stdout)
+			if got.code != 0 || len(paths) != tt.count || paths[0] != tt.first || paths[len(paths)-1] != tt.last {
+				t.Fatalf("got exit %d and %d paths, want exit 0 and %s to %s", got.code, len(paths), tt.first, tt.last)
+			}
+			if n := len(files(t, dir)); n != tt.count {
+				t.Errorf("wrote %d files, want %d", n, tt.count)
+			}
+		})
+	}
+}
+
+func TestSplitOutputDirectoryThatIsAFileFailsBeforeWritingAnything(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "out", "not a directory\n")
+
+	got := runIn(t, dir, "a: 1\n", "split", "-o", "out")
+
+	if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "out") || strings.Contains(got.stderr, "already exists") {
+		t.Errorf("got %+v, want exit 1 with an error naming out that is not about existing files", got)
+	}
+	assertFiles(t, dir, map[string]string{"out": "not a directory\n"})
+}
+
+func TestSplitForceReplacesASymlinkInsteadOfWritingThroughIt(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "target.txt", "keep me\n")
+	if err := os.Symlink("target.txt", filepath.Join(dir, "001.yaml")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+
+	got := runIn(t, dir, "a: 1\n", "split", "--force")
+
+	assertOutput(t, got, "001.yaml\n")
+	assertFiles(t, dir, map[string]string{"001.yaml": "a: 1\n", "target.txt": "keep me\n"})
+}
+
+func TestSplitForceFailsBeforeWritingAnythingWhenATargetIsADirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "002.yaml"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	got := runIn(t, dir, "a: 1\n---\nb: 2\n", "split", "--force")
+
+	if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "002.yaml") {
+		t.Errorf("got %+v, want exit 1 with an error naming 002.yaml", got)
+	}
+	assertFiles(t, dir, map[string]string{})
+}
+
+func TestSplitRefusesToOverwriteFilesAndWritesNothing(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "002.yaml", "mine\n")
+	writeFile(t, dir, "003.yaml", "also mine\n")
+
+	got := runIn(t, dir, "a: 1\n---\nb: 2\n---\nc: 3\n", "split")
+
+	if got.code != 1 || got.stdout != "" {
+		t.Errorf("got %+v, want exit 1 and empty stdout", got)
+	}
+	for _, want := range []string{"002.yaml", "003.yaml", "--force"} {
+		if !strings.Contains(got.stderr, want) {
+			t.Errorf("stderr is missing %q:\n%s", want, got.stderr)
+		}
+	}
+	assertFiles(t, dir, map[string]string{"002.yaml": "mine\n", "003.yaml": "also mine\n"})
+}
+
+func TestSplitForceOverwritesFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "001.yaml", "a much longer file than the document\n")
+
+	got := runIn(t, dir, "a: 1\n", "split", "--force")
+
+	assertOutput(t, got, "001.yaml\n")
+	assertFiles(t, dir, map[string]string{"001.yaml": "a: 1\n"})
+}
+
+func TestSplitUnreadableInputFailsBeforeWritingAnything(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "a.yaml", "a: 1\n")
+
+	got := runIn(t, dir, "", "split", "a.yaml", "missing.yaml")
+
+	if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "missing.yaml") {
+		t.Errorf("got %+v, want exit 1 with an error naming missing.yaml", got)
+	}
+	assertFiles(t, dir, map[string]string{"a.yaml": "a: 1\n"})
+}
+
+func TestSplitHelpDescribesItsFlags(t *testing.T) {
+	got := run(t, "", "split", "--help")
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("got %+v, want exit 0 and empty stderr", got)
+	}
+	for _, want := range []string{"Usage: yeh split [flags] [FILE...]", "-o, --output-dir DIR", "--force", "NNN.yaml", "stdin"} {
+		if !strings.Contains(got.stdout, want) {
+			t.Errorf("split usage is missing %q:\n%s", want, got.stdout)
+		}
+	}
+}
+
+func TestSplitUnknownFlagPrintsUsageAndFails(t *testing.T) {
+	got := run(t, "a: 1\n", "split", "--bogus")
+
+	if got.code != 2 || got.stdout != "" || !strings.Contains(got.stderr, "Usage: yeh split") {
+		t.Errorf("got %+v, want exit 2 with the split usage on stderr", got)
+	}
+}
+
+func TestSplitDocuments(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  []string
+	}{
+		{
+			name:  "comments after a directives-end marker stay with that document",
+			input: "---\n# Source: a.yaml\na: 1\n---\n# Source: b.yaml\nb: 2\n",
+			want:  []string{"# Source: a.yaml\na: 1\n", "# Source: b.yaml\nb: 2\n"},
+		},
+		{
+			name:  "a comment block directly above a directives-end marker goes with the next document",
+			input: "a: 1\n# about b\n# more\n---\nb: 2\n",
+			want:  []string{"a: 1\n", "# about b\n# more\nb: 2\n"},
+		},
+		{
+			name:  "comments separated from the next marker by a blank line stay with the previous document",
+			input: "a: 1\n# about a\n\n---\nb: 2\n",
+			want:  []string{"a: 1\n# about a\n\n", "b: 2\n"},
+		},
+		{
+			name:  "of comments around a blank line only the block touching the marker moves",
+			input: "a: 1\n# about a\n\n# about b\n---\nb: 2\n",
+			want:  []string{"a: 1\n# about a\n\n", "# about b\nb: 2\n"},
+		},
+		{
+			name:  "comments before the first marker belong to the first document",
+			input: "# file header\n\n# section\n---\na: 1\n---\nb: 2\n",
+			want:  []string{"# file header\n\n# section\na: 1\n", "b: 2\n"},
+		},
+		{
+			name:  "directives go with the document they precede, which keeps its marker to stay valid",
+			input: "a: 1\n...\n%YAML 1.2\n%TAG !e! tag:e.com,2000:\n---\nb: !e!x 2\n",
+			want:  []string{"a: 1\n", "%YAML 1.2\n%TAG !e! tag:e.com,2000:\n---\nb: !e!x 2\n"},
+		},
+		{
+			name:  "comments above directives go with them",
+			input: "a: 1\n...\n# about b\n%YAML 1.2\n\n---\nb: 2\n",
+			want:  []string{"a: 1\n", "# about b\n%YAML 1.2\n\n---\nb: 2\n"},
+		},
+		{
+			name:  "a comment block below a marker that carries content goes with the next document",
+			input: "--- {a: 1}\n# about b\n---\nb: 2\n",
+			want:  []string{"--- {a: 1}\n", "# about b\nb: 2\n"},
+		},
+		{
+			name:  "comments below a marker that carries only a comment stay with it",
+			input: "--- # note\n# more\n---\nb: 2\n",
+			want:  []string{"--- # note\n# more\n", "b: 2\n"},
+		},
+		{
+			name:  "a byte order mark does not change ownership",
+			input: "\ufeff# header\n---\na: 1\n---\nb: 2\n",
+			want:  []string{"\ufeff# header\na: 1\n", "b: 2\n"},
+		},
+		{
+			name:  "a bare marker after a byte order mark is dropped",
+			input: "\ufeff---\na: 1\n---\nb: 2\n",
+			want:  []string{"a: 1\n", "b: 2\n"},
+		},
+		{
+			name:  "empty input writes nothing",
+			input: "",
+			want:  nil,
+		},
+		{
+			name:  "directives-end markers with content are kept",
+			input: "--- |\n  text\n--- !tag\nx: 1\n--- # note\ny: 2\n",
+			want:  []string{"--- |\n  text\n", "--- !tag\nx: 1\n", "--- # note\ny: 2\n"},
+		},
+		{
+			name:  "bare markers are dropped whatever their line ending",
+			input: "a: 1\r\n...  \r\n---\t\r\nb: 2\r\n...",
+			want:  []string{"a: 1\r\n", "b: 2\r\n"},
+		},
+		{
+			name:  "a document after a document-end marker needs no directives-end marker",
+			input: "a: 1\n...\n# about b\nb: 2\n",
+			want:  []string{"a: 1\n", "# about b\nb: 2\n"},
+		},
+		{
+			name:  "comment lines inside a block scalar are content",
+			input: "script: |\n  # step one\n  run\n---\nb: 2\n",
+			want:  []string{"script: |\n  # step one\n  run\n", "b: 2\n"},
+		},
+		{
+			name:  "whitespace-only documents are skipped",
+			input: "---\n---\n\n  \n---\na: 1\n---\n",
+			want:  []string{"a: 1\n"},
+		},
+		{
+			name:  "comment-only documents are written",
+			input: "a: 1\n---\n# just a note\n---\nb: 2\n",
+			want:  []string{"a: 1\n", "# just a note\n", "b: 2\n"},
+		},
+		{
+			name:  "missing final newline stays missing",
+			input: "a: 1\n---\nb: 2",
+			want:  []string{"a: 1\n", "b: 2"},
+		},
+		{
+			name:  "invalid YAML is still split",
+			input: "a: [unclosed\n---\nb: c: d\n",
+			want:  []string{"a: [unclosed\n", "b: c: d\n"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			splitStdin(t, tt.input, tt.want...)
+		})
+	}
+}
