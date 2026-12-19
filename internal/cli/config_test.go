@@ -26,8 +26,6 @@ func runWithEnv(t *testing.T, env map[string]string, stdin string, args ...strin
 	}, args...)
 }
 
-// writeConfig writes content to dir/config.yaml, creating dir, and returns the
-// file's path.
 func writeConfig(t *testing.T, dir, content string) string {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -212,6 +210,7 @@ func TestInvalidConfigFailsNamingTheProblemAndWhereItIs(t *testing.T) {
 		{"short hex color", "theme:\n  key: {fg: \"#f80\"}\n", `2:13: invalid color "#f80": ` + wantColor},
 		{"unquoted hex color", "theme:\n  key:\n    fg: #ff8000\n", `3:5: fg has no color; quote "#rrggbb" colors, since an unquoted # starts a comment`},
 		{"hex color number", "theme:\n  key: {fg: 0x10}\n", `2:13: invalid color "0x10": ` + wantColor},
+		{"color number with a leading zero", "theme:\n  key: {fg: 010}\n", `2:13: invalid color "010": ` + wantColor},
 		{"octal color number", "theme:\n  key: {fg: 0o17}\n", `2:13: invalid color "0o17": ` + wantColor},
 		{"color number with underscore", "theme:\n  key: {fg: 1_0}\n", `2:13: invalid color "1_0": ` + wantColor},
 		{"attribute not a bool", "theme:\n  key: {bold: maybe}\n", `2:15: invalid bold "maybe": want true or false`},

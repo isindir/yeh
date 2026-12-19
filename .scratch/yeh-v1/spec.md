@@ -42,7 +42,7 @@ A maintained fork named `yeh` (see ADR-0001). Highlighting is rebuilt on the `go
 23. As a `less -R` user, I want `-C`/`--color-output` to force color, so that I can page colored output.
 24. As a user, I want `-M`/`--monochrome-output` to disable color, so that I can get plain text even in a terminal.
 25. As a user, I want `NO_COLOR` respected, so that `yeh` follows my global preference.
-26. As a user, I want a `color: auto|always|never` setting in my config file where `always` and `never` beat `NO_COLOR` but lose to flags, and `auto` still respects `NO_COLOR`, so that precedence follows no-color.org without `auto` ever turning colors on against my global preference.
+26. As a user, I want to set the color mode with `color: auto|always|never` in my config file, where `always` and `never` beat `NO_COLOR` but lose to flags, and `auto` still respects `NO_COLOR`, so that precedence follows no-color.org without `auto` ever turning colors on against my global preference.
 27. As a user, I want to set each element's foreground, background, bold, italic and underline in a config file, so that the colors suit my terminal theme.
 28. As a user, I want colors given as names (`bright-red`), 256-color numbers or `#rrggbb`, so that I can be as precise as my terminal allows.
 29. As a user, I want elements I don't mention in the config to keep their default style, so that I only configure what I care about.

@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
@@ -20,7 +19,8 @@ import (
 	"github.com/isindir/yeh/internal/theme"
 )
 
-// ColorMode is whether highlighting applies styles.
+// ColorMode is whether highlighting applies styles. Its zero value must be
+// ColorAuto, which a config file without a color key means.
 type ColorMode int
 
 const (
@@ -98,8 +98,8 @@ func Load(flagPath, dir string, lookupEnv func(string) (string, bool)) (Config, 
 }
 
 // locate returns the config file's path, and whether it may be missing, or ""
-// when the environment names no config directory. The XDG base directory spec
-// says a relative XDG_CONFIG_HOME is invalid and must be ignored.
+// when the environment names no config directory. A relative XDG_CONFIG_HOME
+// is ignored.
 func locate(flagPath string, lookupEnv func(string) (string, bool)) (path string, optional bool) {
 	if flagPath != "" {
 		return flagPath, false
@@ -266,10 +266,12 @@ func (c *colorValue) UnmarshalYAML(node ast.Node) error {
 func parseColor(node ast.Node) (theme.Color, bool) {
 	switch n := node.(type) {
 	case *ast.IntegerNode:
-		if !isDecimal(n.GetToken().Value) {
+		// YAML reads 010 as octal, so the number is read from the source text.
+		digits := n.GetToken().Value
+		if len(digits) > 1 && digits[0] == '0' {
 			return theme.Color{}, false
 		}
-		if v, ok := n.Value.(uint64); ok && v <= 255 {
+		if v, err := strconv.ParseUint(digits, 10, 8); err == nil {
 			return theme.Indexed(uint8(v)), true
 		}
 	case *ast.StringNode:
@@ -283,10 +285,6 @@ func parseColor(node ast.Node) (theme.Color, bool) {
 		}
 	}
 	return theme.Color{}, false
-}
-
-func isDecimal(s string) bool {
-	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
 // text is how node reads in the config file.
