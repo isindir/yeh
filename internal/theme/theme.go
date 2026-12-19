@@ -47,7 +47,10 @@ var elementNames = [elementCount]string{
 // ElementNamed returns the element a config file calls name.
 func ElementNamed(name string) (Element, bool) {
 	el := slices.Index(elementNames[:], name)
-	return Element(el), el >= 0
+	if el < 0 {
+		return 0, false
+	}
+	return Element(el), true
 }
 
 // ElementNames returns the name of every element, in order.

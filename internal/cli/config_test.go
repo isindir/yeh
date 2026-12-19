@@ -207,6 +207,8 @@ func TestInvalidConfigFailsNamingTheProblemAndWhereItIs(t *testing.T) {
 		{"unknown style key", "theme:\n  key: {colr: red}\n", `2:9: unknown field "colr"`},
 		{"unknown color name", "theme:\n  key: {fg: brigth-red}\n", `2:13: invalid color "brigth-red": ` + wantColor},
 		{"color number out of range", "theme:\n  key: {bg: 256}\n", `2:13: invalid color "256": ` + wantColor},
+		{"aliased color not a color", "color: &c always\ntheme:\n  key: {fg: *c}\n", `3:13: invalid color "always": ` + wantColor},
+		{"unknown element under an anchored top-level mapping", "&top\ntheme:\n  keyy: {fg: green}\n", `3:3: unknown element "keyy"`},
 		{"color with a trailing comment", "theme:\n  key:\n    bg: 300 # orange\n", `3:9: invalid color "300": ` + wantColor},
 		{"negative color number", "theme:\n  key: {bg: -1}\n", `2:13: invalid color "-1": ` + wantColor},
 		{"short hex color", "theme:\n  key: {fg: \"#f80\"}\n", `2:13: invalid color "#f80": ` + wantColor},
@@ -219,7 +221,7 @@ func TestInvalidConfigFailsNamingTheProblemAndWhereItIs(t *testing.T) {
 		{"color number with underscore", "theme:\n  key: {fg: 1_0}\n", `2:13: invalid color "1_0": ` + wantColor},
 		{"attribute not a bool", "theme:\n  key: {bold: maybe}\n", `2:15: invalid bold "maybe": want true or false`},
 		{"anchored attribute not a bool", "theme:\n  key: {bold: &b maybe}\n", `2:18: invalid bold "maybe": want true or false`},
-		{"aliased attribute not a bool", "theme:\n  key: {fg: &m maybe}\n  string: {bold: *m}\n", `3:18: invalid bold "maybe": want true or false`},
+		{"aliased attribute not a bool", "color: &m maybe\ntheme:\n  key: {bold: *m}\n", `3:15: invalid bold "maybe": want true or false`},
 		{"element aliasing a scalar", "color: &c auto\ntheme:\n  key: *c\n", `3:3: style of key must be a mapping of fg, bg, bold, italic and underline`},
 		{"empty attribute", "theme:\n  key:\n    underline:\n", `3:5: underline has no value; want true or false`},
 		{"empty color mode", "color:\n", `1:1: color has no value; want auto, always or never`},
@@ -255,11 +257,24 @@ func TestEmptyConfigFlagIsAUsageError(t *testing.T) {
 }
 
 func TestAnchorsAndAliasesWorkInTheTheme(t *testing.T) {
-	path := writeConfig(t, t.TempDir(), "theme:\n  string: &green {fg: green}\n  key: *green\n")
+	bothGreen := "\x1b[32mfoo\x1b[0m: \x1b[32mbar\x1b[0m\n"
+	for _, tt := range []struct{ name, config, want string }{
+		{"aliased style", "theme:\n  string: &green {fg: green}\n  key: *green\n", bothGreen},
+		{"alias to a reused anchor name", "theme:\n  key: {fg: &c green}\n  string: {fg: *c}\n  number: {fg: &c red}\n", bothGreen},
+		{"anchored top-level mapping", "&top\n" + greenKeys, greenKeyOutput},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeConfig(t, t.TempDir(), tt.config)
 
-	got := runWithEnv(t, nil, "foo: bar\n", "--config", path)
+			assertOutput(t, runWithEnv(t, nil, "foo: bar\n", "--config", path), tt.want)
+		})
+	}
+}
 
-	assertOutput(t, got, "\x1b[32mfoo\x1b[0m: \x1b[32mbar\x1b[0m\n")
+func TestExplicitKeysNameElements(t *testing.T) {
+	path := writeConfig(t, t.TempDir(), "theme:\n  ? key\n  : {fg: green}\n")
+
+	assertOutput(t, runWithEnv(t, nil, "foo: bar\n", "--config", path), greenKeyOutput)
 }
 
 func TestHelpAndVersionIgnoreAnInvalidConfig(t *testing.T) {

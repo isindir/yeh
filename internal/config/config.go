@@ -29,7 +29,7 @@ const (
 	ColorNever
 )
 
-var colorModeNames = map[string]ColorMode{"auto": ColorAuto, "always": ColorAlways, "never": ColorNever}
+var colorModeNames = [...]string{ColorAuto: "auto", ColorAlways: "always", ColorNever: "never"}
 
 // Config is what a config file sets.
 type Config struct {
@@ -61,10 +61,10 @@ func (s styleSchema) style() theme.Style {
 	}
 }
 
-// styleKeys are the keys a style takes, matching styleSchema's fields; all
-// but fg and bg are attributes.
+// styleKeys are the keys a style takes, matching styleSchema's fields.
 var (
 	styleKeys  = []string{"fg", "bg", "bold", "italic", "underline"}
+	colorKeys  = styleKeys[:2]
 	attributes = styleKeys[2:]
 )
 
@@ -75,20 +75,20 @@ var Help = `Config file:
   path, else ~/.config/yeh/config.yaml. It may set the color mode and
   restyle elements; elements it leaves out keep their style:
 
-    color: auto            # auto, always or never
+    color: auto            # ` + joinNames(colorModeNames[:], "or") + `
     theme:
       key: {fg: bright-red, bold: true}
       string: {fg: 214}    # 0-255
       comment: {fg: "#808080", italic: true}
 
-` + wrap("Styles take "+joinNames(styleKeys)+". Elements: "+joinNames(theme.ElementNames())+".", "  ", 72)
+` + wrap("Styles take "+joinNames(styleKeys, "and")+". Elements: "+joinNames(theme.ElementNames(), "and")+".", "  ", 72)
 
-// joinNames lists names the way a sentence does: "a, b and c".
-func joinNames(names []string) string {
+// joinNames lists names the way a sentence does, e.g. "a, b and c".
+func joinNames(names []string, conjunction string) string {
 	if len(names) < 2 {
 		return strings.Join(names, "")
 	}
-	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	return strings.Join(names[:len(names)-1], ", ") + " " + conjunction + " " + names[len(names)-1]
 }
 
 // wrap breaks text into lines of at most width bytes, each starting with
@@ -197,41 +197,53 @@ func parse(data []byte) (fileSchema, error) {
 // cannot tell apart from values left out, and attributes or styles of the
 // wrong kind, whose decoding errors cannot name the attribute or element.
 type checker struct {
-	body    ast.Node
-	anchors map[string]ast.Node
+	body ast.Node
+	// anchors are in document order, since an alias refers to the last
+	// anchor of its name before it.
+	anchors []*ast.AnchorNode
 }
 
 func newChecker(body ast.Node) *checker {
-	c := &checker{body: body, anchors: map[string]ast.Node{}}
+	c := &checker{body: body}
 	ast.Walk(c, body)
 	return c
 }
 
-// Visit records every anchor, so that aliases can be followed.
 func (c *checker) Visit(node ast.Node) ast.Visitor {
 	if anchor, ok := node.(*ast.AnchorNode); ok {
-		c.anchors[anchor.Name.GetToken().Value] = anchor.Value
+		c.anchors = append(c.anchors, anchor)
 	}
 	return c
 }
 
 // resolve returns the value node stands for, through anchors and aliases. An
-// alias to an unknown anchor is returned as it is, for decoding to report.
+// alias that refers to no anchor is returned as it is, for decoding to report.
 func (c *checker) resolve(node ast.Node) ast.Node {
 	for {
 		switch n := node.(type) {
 		case *ast.AnchorNode:
 			node = n.Value
 		case *ast.AliasNode:
-			target, ok := c.anchors[n.Value.GetToken().Value]
-			if !ok {
+			anchor := c.anchorFor(n)
+			if anchor == nil {
 				return n
 			}
-			node = target
+			node = anchor.Value
 		default:
 			return node
 		}
 	}
+}
+
+func (c *checker) anchorFor(alias *ast.AliasNode) *ast.AnchorNode {
+	name := alias.Value.GetToken().Value
+	at := alias.GetToken().Position.Offset
+	for _, anchor := range slices.Backward(c.anchors) {
+		if anchor.GetToken().Position.Offset < at && anchor.Name.GetToken().Value == name {
+			return anchor
+		}
+	}
+	return nil
 }
 
 // site is where node is written: past an anchor, but not through an alias.
@@ -242,9 +254,8 @@ func site(node ast.Node) ast.Node {
 	return node
 }
 
-// firstMistake returns the first mistake in the body, or nil.
 func (c *checker) firstMistake() error {
-	top, ok := c.body.(*ast.MappingNode)
+	top, ok := c.resolve(c.body).(*ast.MappingNode)
 	if !ok {
 		return nil
 	}
@@ -252,7 +263,7 @@ func (c *checker) firstMistake() error {
 		switch keyName(entry) {
 		case "color":
 			if isNull(c.resolve(entry.Value)) {
-				return errorAt(entry.Key, "color has no value; want auto, always or never")
+				return errorAt(key(entry), "color has no value; want "+joinNames(colorModeNames[:], "or"))
 			}
 		case "theme":
 			if err := c.checkTheme(entry.Value); err != nil {
@@ -281,58 +292,70 @@ func (c *checker) checkTheme(node ast.Node) error {
 
 func (c *checker) checkElement(entry *ast.MappingValueNode) error {
 	name := keyName(entry)
-	if _, ok := theme.ElementNamed(name); !ok || !isPlainKey(entry.Key) {
-		return errorAt(entry.Key, fmt.Sprintf("unknown element %q", name))
+	if _, ok := theme.ElementNamed(name); !ok || !isPlainKey(key(entry)) {
+		return errorAt(key(entry), fmt.Sprintf("unknown element %q", name))
 	}
 	value := c.resolve(entry.Value)
-	if _, ok := value.(*ast.AliasNode); ok {
+	if isAlias(value) {
 		return nil
 	}
 	style, ok := value.(*ast.MappingNode)
 	if !ok {
-		return errorAt(entry.Key, fmt.Sprintf("style of %s must be a mapping of %s", name, joinNames(styleKeys)))
+		return errorAt(key(entry), fmt.Sprintf("style of %s must be a mapping of %s", name, joinNames(styleKeys, "and")))
 	}
 	for _, attr := range style.Values {
-		key := keyName(attr)
-		value := c.resolve(attr.Value)
+		attrName := keyName(attr)
+		attrValue := c.resolve(attr.Value)
 		switch {
-		case (key == "fg" || key == "bg") && isNull(value):
-			return errorAt(attr.Key, key+` has no color; quote "#rrggbb" colors, since an unquoted # starts a comment`)
-		case slices.Contains(attributes, key) && isNull(value):
-			return errorAt(attr.Key, key+" has no value; want true or false")
-		case slices.Contains(attributes, key) && !isBool(value):
-			return errorAt(site(attr.Value), fmt.Sprintf("invalid %s %q: want true or false", key, text(value)))
+		case isAlias(attrValue):
+		case isNull(attrValue) && slices.Contains(colorKeys, attrName):
+			return errorAt(key(attr), attrName+` has no color; quote "#rrggbb" colors, since an unquoted # starts a comment`)
+		case isNull(attrValue) && slices.Contains(attributes, attrName):
+			return errorAt(key(attr), attrName+" has no value; want true or false")
+		case slices.Contains(colorKeys, attrName):
+			if _, ok := parseColor(attrValue); !ok {
+				return invalidColor(site(attr.Value), attrValue)
+			}
+		case slices.Contains(attributes, attrName) && !isBool(attrValue):
+			return errorAt(site(attr.Value), fmt.Sprintf("invalid %s %q: want true or false", attrName, text(attrValue)))
 		}
 	}
 	return nil
 }
 
-func keyName(entry *ast.MappingValueNode) string { return entry.Key.GetToken().Value }
+// key is the node naming entry's key, inside the ? of an explicit key.
+func key(entry *ast.MappingValueNode) ast.Node {
+	if explicit, ok := entry.Key.(*ast.MappingKeyNode); ok {
+		return explicit.Value
+	}
+	return entry.Key
+}
+
+func keyName(entry *ast.MappingValueNode) string { return key(entry).GetToken().Value }
 
 func isNull(node ast.Node) bool {
 	_, ok := node.(*ast.NullNode)
 	return ok
 }
 
-// isBool reports whether node is a bool, or an alias to an unknown anchor,
-// which decoding reports.
-func isBool(node ast.Node) bool {
-	switch node.(type) {
-	case *ast.BoolNode, *ast.AliasNode:
-		return true
-	default:
-		return false
-	}
+func isAlias(node ast.Node) bool {
+	_, ok := node.(*ast.AliasNode)
+	return ok
 }
 
-// isPlainKey reports whether key is a string, or the null that an unquoted
+func isBool(node ast.Node) bool {
+	_, ok := node.(*ast.BoolNode)
+	return ok
+}
+
+// isPlainKey reports whether node is a string, or the null that an unquoted
 // "null" key reads as.
-func isPlainKey(key ast.MapKeyNode) bool {
-	switch key.(type) {
+func isPlainKey(node ast.Node) bool {
+	switch node.(type) {
 	case *ast.StringNode:
 		return true
 	case *ast.NullNode:
-		return key.GetToken().Value == "null"
+		return node.GetToken().Value == "null"
 	default:
 		return false
 	}
@@ -341,9 +364,9 @@ func isPlainKey(key ast.MapKeyNode) bool {
 type colorModeValue ColorMode
 
 func (m *colorModeValue) UnmarshalYAML(node ast.Node) error {
-	mode, ok := colorModeNames[text(node)]
-	if !ok {
-		return errorAt(node, fmt.Sprintf("invalid color mode %q: want auto, always or never", text(node)))
+	mode := slices.Index(colorModeNames[:], text(node))
+	if mode < 0 {
+		return errorAt(node, fmt.Sprintf("invalid color mode %q: want %s", text(node), joinNames(colorModeNames[:], "or")))
 	}
 	*m = colorModeValue(mode)
 	return nil
@@ -351,20 +374,30 @@ func (m *colorModeValue) UnmarshalYAML(node ast.Node) error {
 
 type colorValue theme.Color
 
-// UnmarshalYAML parses the source text of node, since YAML reads numbers such
-// as 010 as octal.
 func (c *colorValue) UnmarshalYAML(node ast.Node) error {
-	var color theme.Color
-	ok := false
-	switch node.(type) {
-	case *ast.IntegerNode, *ast.StringNode:
-		color, ok = theme.ParseColor(text(node))
-	}
+	color, ok := parseColor(node)
 	if !ok {
-		return errorAt(node, fmt.Sprintf(`invalid color %q: want a name such as bright-red, a number 0–255 or "#rrggbb"`, text(node)))
+		return invalidColor(node, node)
 	}
 	*c = colorValue(color)
 	return nil
+}
+
+// parseColor parses the source text of node, since YAML reads numbers such as
+// 010 as octal.
+func parseColor(node ast.Node) (theme.Color, bool) {
+	switch node.(type) {
+	case *ast.IntegerNode, *ast.StringNode:
+		return theme.ParseColor(text(node))
+	default:
+		return theme.Color{}, false
+	}
+}
+
+// invalidColor reports value at at, which is an alias when value is written
+// elsewhere.
+func invalidColor(at, value ast.Node) error {
+	return errorAt(at, fmt.Sprintf(`invalid color %q: want a name such as bright-red, a number 0–255 or "#rrggbb"`, text(value)))
 }
 
 // text is how node reads in the config file.
