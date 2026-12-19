@@ -29,8 +29,8 @@ const usage = `Usage: yeh [flags] [FILE...]
 Highlight YAML from each FILE in order, or from stdin when no FILE is given
 or FILE is -.
 
-Colors are applied only when stdout is a terminal, unless a flag says
-otherwise.
+Colors are applied only when stdout is a terminal and NO_COLOR is not set,
+unless -C or -M says otherwise.
 
 Flags:
   -C, --color-output       always apply colors, e.g. for less -R
@@ -104,17 +104,17 @@ func Run(p Process) int {
 	if err != nil {
 		return exitUsage
 	}
-	if colorOutput && monochromeOutput {
-		_, _ = fmt.Fprintln(p.Stderr, "-C/--color-output and -M/--monochrome-output cannot be used together")
-		flags.Usage()
-		return exitUsage
-	}
 
 	if showHelp {
 		return writeOrFail(p, usage)
 	}
 	if *showVersion {
 		return writeOrFail(p, resolveVersion(p.Version)+"\n")
+	}
+	if colorOutput && monochromeOutput {
+		_, _ = fmt.Fprintln(p.Stderr, "-C/--color-output and -M/--monochrome-output cannot be used together")
+		flags.Usage()
+		return exitUsage
 	}
 
 	if len(inputs) == 0 {

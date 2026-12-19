@@ -68,6 +68,15 @@ func TestColorAndMonochromeFlagsTogetherAreAUsageError(t *testing.T) {
 	}
 }
 
+func TestHelpAndVersionWinOverConflictingColorFlags(t *testing.T) {
+	help := runWithTerminal(t, true, noColorUnset, "-C", "-M", "--help")
+	if help.code != 0 || help.stderr != "" || !strings.Contains(help.stdout, "Usage: yeh") {
+		t.Errorf("got %+v, want the usage on stdout and exit 0", help)
+	}
+
+	assertOutput(t, runWithTerminal(t, true, noColorUnset, "-C", "-M", "--version"), testVersion+"\n")
+}
+
 // TestColorModePrecedence covers every combination of color flag, NO_COLOR and
 // terminal: flags beat NO_COLOR, which beats terminal detection.
 func TestColorModePrecedence(t *testing.T) {
