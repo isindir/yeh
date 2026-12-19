@@ -49,26 +49,19 @@ func assertFiles(t *testing.T, dir string, want map[string]string) {
 	}
 }
 
-// splitStdin runs yeh split in a new directory with stdin and checks that it
-// succeeds, printing the written paths in order and writing exactly want.
-func splitStdin(t *testing.T, stdin string, want ...string) {
-	t.Helper()
-	dir := t.TempDir()
-	got := runIn(t, dir, stdin, "split")
-
-	wantFiles := map[string]string{}
-	var wantPaths strings.Builder
-	for i, content := range want {
-		name := fmt.Sprintf("%03d.yaml", i+1)
-		wantFiles[name] = content
-		wantPaths.WriteString(name + "\n")
-	}
-	assertOutput(t, got, wantPaths.String())
-	assertFiles(t, dir, wantFiles)
-}
-
 // splitFile is a split file a run should write, in the order it is printed.
 type splitFile struct{ name, content string }
+
+// splitStdin runs yeh split in a new directory with stdin and checks that it
+// succeeds, writing exactly want to split files named by index alone.
+func splitStdin(t *testing.T, stdin string, want ...string) {
+	t.Helper()
+	files := make([]splitFile, len(want))
+	for i, content := range want {
+		files[i] = splitFile{fmt.Sprintf("%03d.yaml", i+1), content}
+	}
+	splitNamed(t, stdin, nil, files...)
+}
 
 // splitNamed runs yeh split with args in a new directory with stdin and checks
 // that it succeeds, printing the written paths in order and writing exactly
@@ -138,6 +131,11 @@ func TestSplitNamesKubernetesDocuments(t *testing.T) {
 			want: "001.yaml",
 		},
 		{
+			name: "without metadata the index is the name",
+			doc:  "kind: Deployment\nspec: {}\n",
+			want: "001.yaml",
+		},
+		{
 			name: "without a name the index is the name",
 			doc:  "kind: Deployment\nmetadata:\n  namespace: shop\n",
 			want: "001.yaml",
@@ -197,10 +195,16 @@ func TestSplitNameTemplate(t *testing.T) {
 			want:     "001-deployment.yaml",
 		},
 		{
-			name:     "invalid YAML leaves every field empty",
+			name:     "invalid YAML falls back to the index",
 			template: "x-{{.Kind}}",
 			doc:      "kind: Pod\nlabels: [unclosed\n",
-			want:     "001-x.yaml",
+			want:     "001.yaml",
+		},
+		{
+			name:     "whitespace around the rendered name is ignored",
+			template: " {{.Name}}.yaml\n",
+			doc:      deployment,
+			want:     "001-web.yaml",
 		},
 		{
 			name:     "nothing rendered leaves just the index",
@@ -232,30 +236,24 @@ func TestSplitNameTemplateThatDoesNotParseIsAUsageError(t *testing.T) {
 
 	got := runIn(t, dir, "kind: Pod\nmetadata:\n  name: web\n", "split", "--name", "{{.Kind")
 
-	if got.code != 2 || got.stdout != "" {
-		t.Errorf("got %+v, want exit 2 and empty stdout", got)
-	}
-	for _, want := range []string{"--name", "Usage: yeh split"} {
-		if !strings.Contains(got.stderr, want) {
-			t.Errorf("stderr is missing %q:\n%s", want, got.stderr)
-		}
-	}
+	assertUsageError(t, got, "--name")
 	assertFiles(t, dir, map[string]string{})
 }
 
-func TestSplitNameTemplateThatFailsForAnyDocumentWritesNothing(t *testing.T) {
+func TestSplitNameTemplateThatFailsForAnyDocumentIsAUsageErrorAndWritesNothing(t *testing.T) {
 	dir := t.TempDir()
 	stdin := "kind: Pod\nmetadata:\n  name: a\n---\nkind: Pod\nmetadata:\n  name: b\n  namespace: shop\n"
 
 	got := runIn(t, dir, stdin, "split", "--name", "{{if .Namespace}}{{.Labels}}{{end}}")
 
-	if got.code != 1 || got.stdout != "" {
-		t.Errorf("got %+v, want exit 1 and empty stdout", got)
-	}
-	for _, want := range []string{"--name", "002", "Labels", "nothing was written"} {
+	assertUsageError(t, got, "--name")
+	for _, want := range []string{"002", "Labels", "nothing was written"} {
 		if !strings.Contains(got.stderr, want) {
 			t.Errorf("stderr is missing %q:\n%s", want, got.stderr)
 		}
+	}
+	if strings.Contains(got.stderr, "split.") {
+		t.Errorf("stderr names yeh's internals:\n%s", got.stderr)
 	}
 	assertFiles(t, dir, map[string]string{})
 }

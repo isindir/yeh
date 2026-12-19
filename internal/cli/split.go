@@ -23,7 +23,8 @@ else is changed.
 Split files are named NNN-<kind>-<namespace>-<name>.yaml from the document's
 kind and metadata, where NNN is its index, the namespace only appears when
 set, and every part is lowercased and made safe for file names. Documents
-without a kind or a name, or that are not valid YAML, are named NNN.yaml.
+without a kind or a name are named NNN.yaml, as are documents that are not
+valid YAML, even with --name.
 
 Nothing is written when any split file already exists, unless --force is given.
 
@@ -85,9 +86,7 @@ func runSplit(p Process, args []string) int {
 		index := fmt.Sprintf("%0*d", width, i+1)
 		name, err := namer.FileName(index, doc)
 		if err != nil {
-			reportError(p, fmt.Errorf("--name failed for document %s: %w", index, err))
-			reportError(p, errors.New("nothing was written"))
-			return exitFailure
+			return usageError(p, flags, fmt.Sprintf("--name failed for document %s, so nothing was written: %v", index, err))
 		}
 		paths[i] = filepath.Join(outputDir, name)
 	}
