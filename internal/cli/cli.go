@@ -52,8 +52,8 @@ Environment:
 
 ` + config.Help + `
 Commands:
-  split                    split a stream into one file per document
-                           (not yet available)
+  split                    write each document to its own file; see
+                           yeh split -h
 `
 
 // Process is everything a run may touch.
@@ -94,6 +94,9 @@ func (p Process) getenv(key string) string {
 
 // Run executes yeh and returns its exit code.
 func Run(p Process) int {
+	if len(p.Args) > 0 && p.Args[0] == "split" {
+		return runSplit(p, p.Args[1:])
+	}
 	flags := flag.NewFlagSet("yeh", flag.ContinueOnError)
 	flags.SetOutput(p.Stderr)
 	flags.Usage = func() { _, _ = fmt.Fprint(p.Stderr, usage) }
@@ -178,18 +181,22 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
+// openInput opens the named input, which is stdin when name is "-".
+func openInput(p Process, name string) (io.ReadCloser, error) {
+	if name == stdinName {
+		return io.NopCloser(p.Stdin), nil
+	}
+	return os.Open(p.resolve(name))
+}
+
 // highlightInput writes the named input styled from th, or unstyled when th
 // is nil, one document at a time as soon as each is read.
 func highlightInput(p Process, name string, th *theme.Theme) error {
-	r := p.Stdin
-	if name != stdinName {
-		f, err := os.Open(p.resolve(name))
-		if err != nil {
-			return err
-		}
-		defer func() { _ = f.Close() }()
-		r = f
+	r, err := openInput(p, name)
+	if err != nil {
+		return err
 	}
+	defer func() { _ = r.Close() }()
 	docs := stream.NewScanner(r, p.IdleWait)
 	defer docs.Close()
 	for docs.Scan() {

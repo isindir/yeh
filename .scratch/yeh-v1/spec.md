@@ -128,11 +128,11 @@ A maintained fork named `yeh` (see ADR-0001). Highlighting is rebuilt on the `go
 - **Command line.** `yeh [flags] [FILE...]` highlights. `yeh split [-o DIR] [--name TPL] [--force] [FILE...]` splits. Global flags: `-h/--help`, `--version`, `-C/--color-output`, `-M/--monochrome-output`, `--config PATH`. The `yh` subcommands `help` and `version` are removed. `--version` comes from a build-time setting, falling back to Go build info.
 - **Splitting.**
   - Document boundaries come from the lexer, and each split file is a byte slice of the original input. Nothing is re-serialized (the ADR for this lands with the splitting ticket).
-  - Comment ownership follows the adjacency rule in stories 39–43.
+  - Comment ownership follows the adjacency rule in stories 39–43. When comments both follow one marker and sit directly above the next, with no content between, they stay with the first, which makes a comment-only document (story 55).
   - Directives-end and document-end marker lines are dropped unless they carry content.
   - Names follow stories 46–50. The index is always prepended outside the template and is unique per run, so names within a run cannot collide.
   - Every target path is checked before anything is written. If any exists and `--force` is absent, the run fails with all clashing paths listed.
-  - Whitespace-only documents are skipped and comment-only documents are written. Index width is at least 3 digits, wider when the document count needs it.
+  - Whitespace-only documents are skipped and comment-only documents are written. The index counts from 1, and its width is at least 3 digits, wider when the document count needs it.
   - Several input files share one index sequence. Written paths go to stdout.
 - **Release.** goreleaser builds linux, darwin and windows on amd64 and arm64 with the version set at build time. Archives are tar.gz (zip on Windows), with checksums and GitHub build provenance attestations. A tag-triggered GitHub Actions workflow installs tools through the mise GitHub Action. The PR workflow runs the test, lint and vuln tasks the same way. No Homebrew tap.
 - **Delivery.** One stacked PR per ticket in `issues/`, 01 to 09:
