@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
@@ -43,21 +45,34 @@ type file struct {
 type styleFile struct {
 	Fg        colorValue `yaml:"fg"`
 	Bg        colorValue `yaml:"bg"`
-	Bold      flagValue  `yaml:"bold"`
-	Italic    flagValue  `yaml:"italic"`
-	Underline flagValue  `yaml:"underline"`
+	Bold      bool       `yaml:"bold"`
+	Italic    bool       `yaml:"italic"`
+	Underline bool       `yaml:"underline"`
 }
 
-// Load reads the config file at path, or at the default location when path is
-// "". It returns the defaults when there is no config file.
-func Load(path string, lookupEnv func(string) (string, bool)) (Config, error) {
-	cfg := Config{Theme: theme.Default()}
-	optional := path == ""
-	if optional {
-		path = defaultPath(lookupEnv)
+func (s styleFile) style() theme.Style {
+	return theme.Style{
+		Fg:        theme.Color(s.Fg),
+		Bg:        theme.Color(s.Bg),
+		Bold:      s.Bold,
+		Italic:    s.Italic,
+		Underline: s.Underline,
 	}
+}
+
+var attributes = []string{"bold", "italic", "underline"}
+
+// Load reads the config file named by flagPath, else by YEH_CONFIG, else at
+// the default location, resolving a relative path against dir. It returns the
+// defaults when the default location has no config file.
+func Load(flagPath, dir string, lookupEnv func(string) (string, bool)) (Config, error) {
+	cfg := Config{Theme: theme.Default()}
+	path, optional := locate(flagPath, lookupEnv)
 	if path == "" {
 		return cfg, nil
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
 	}
 	data, err := os.ReadFile(path)
 	if optional && errors.Is(err, fs.ErrNotExist) {
@@ -68,7 +83,7 @@ func Load(path string, lookupEnv func(string) (string, bool)) (Config, error) {
 	}
 	f, err := parse(data)
 	if err != nil {
-		return Config{}, locate(path, err)
+		return Config{}, withPosition(path, err)
 	}
 	cfg.Color = ColorMode(f.Color)
 	for name, s := range f.Theme {
@@ -77,30 +92,30 @@ func Load(path string, lookupEnv func(string) (string, bool)) (Config, error) {
 			name = "null"
 		}
 		el, _ := theme.ElementNamed(name)
-		cfg.Theme[el] = theme.Style{
-			Fg:        theme.Color(s.Fg),
-			Bg:        theme.Color(s.Bg),
-			Bold:      bool(s.Bold),
-			Italic:    bool(s.Italic),
-			Underline: bool(s.Underline),
-		}
+		cfg.Theme[el] = s.style()
 	}
 	return cfg, nil
 }
 
-// defaultPath is where the config file lives when no path is given, or ""
+// locate returns the config file's path, and whether it may be missing, or ""
 // when the environment names no config directory. The XDG base directory spec
 // says a relative XDG_CONFIG_HOME is invalid and must be ignored.
-func defaultPath(lookupEnv func(string) (string, bool)) string {
+func locate(flagPath string, lookupEnv func(string) (string, bool)) (path string, optional bool) {
+	if flagPath != "" {
+		return flagPath, false
+	}
+	if env, _ := lookupEnv("YEH_CONFIG"); env != "" {
+		return env, false
+	}
 	dir, _ := lookupEnv("XDG_CONFIG_HOME")
 	if !filepath.IsAbs(dir) {
 		home, _ := lookupEnv("HOME")
 		if home == "" {
-			return ""
+			return "", true
 		}
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "yeh", "config.yaml")
+	return filepath.Join(dir, "yeh", "config.yaml"), true
 }
 
 func parse(data []byte) (file, error) {
@@ -108,8 +123,16 @@ func parse(data []byte) (file, error) {
 	if err != nil {
 		return file{}, err
 	}
-	for _, d := range doc.Docs {
-		if err := checkTheme(d.Body); err != nil {
+	if len(doc.Docs) > 1 {
+		second := doc.Docs[1]
+		tk := second.GetToken()
+		if second.Start != nil {
+			tk = second.Start
+		}
+		return file{}, &configError{tk: tk, msg: "the config file must hold one document"}
+	}
+	if len(doc.Docs) == 1 {
+		if err := check(doc.Docs[0].Body); err != nil {
 			return file{}, err
 		}
 	}
@@ -120,31 +143,44 @@ func parse(data []byte) (file, error) {
 	return f, nil
 }
 
-// checkTheme finds the mistakes in the theme that decoding cannot report:
-// unknown element names, which decoding into a map accepts, and colors left
-// empty, which decoding cannot tell apart from colors left out.
-func checkTheme(body ast.Node) error {
+// check finds the mistakes that decoding cannot report: unknown element
+// names, which decoding into a map accepts, values left empty, which decoding
+// cannot tell apart from values left out, and attributes that are not bools,
+// whose decoding errors cannot name the attribute.
+func check(body ast.Node) error {
 	top, ok := body.(*ast.MappingNode)
 	if !ok {
 		return nil
 	}
 	for _, entry := range top.Values {
-		if entry.Key.GetToken().Value != "theme" {
-			continue
-		}
-		switch th := entry.Value.(type) {
-		case *ast.NullNode:
-		case *ast.MappingNode:
-			for _, el := range th.Values {
-				if err := checkElement(el); err != nil {
-					return err
-				}
+		switch entry.Key.GetToken().Value {
+		case "color":
+			if isNull(entry.Value) {
+				return errorAt(entry.Key, "color has no value; want auto, always or never")
 			}
-		default:
-			return errorAt(entry.Value, "theme must map element names to styles")
+		case "theme":
+			if err := checkTheme(entry.Value); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+func checkTheme(node ast.Node) error {
+	switch th := node.(type) {
+	case *ast.NullNode:
+		return nil
+	case *ast.MappingNode:
+		for _, el := range th.Values {
+			if err := checkElement(el); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		return errorAt(node, "theme must map element names to styles")
+	}
 }
 
 func checkElement(entry *ast.MappingValueNode) error {
@@ -165,11 +201,30 @@ func checkElement(entry *ast.MappingValueNode) error {
 	}
 	for _, attr := range style.Values {
 		key := attr.Key.GetToken().Value
-		if _, null := attr.Value.(*ast.NullNode); null && (key == "fg" || key == "bg") {
+		switch {
+		case (key == "fg" || key == "bg") && isNull(attr.Value):
 			return errorAt(attr.Key, key+` has no color; quote "#rrggbb" colors, since an unquoted # starts a comment`)
+		case slices.Contains(attributes, key) && isNull(attr.Value):
+			return errorAt(attr.Key, key+" has no value; want true or false")
+		case slices.Contains(attributes, key) && !isBoolOrAlias(attr.Value):
+			return errorAt(attr.Value, fmt.Sprintf("invalid %s %q: want true or false", key, text(attr.Value)))
 		}
 	}
 	return nil
+}
+
+func isNull(node ast.Node) bool {
+	_, ok := node.(*ast.NullNode)
+	return ok
+}
+
+func isBoolOrAlias(node ast.Node) bool {
+	switch node.(type) {
+	case *ast.BoolNode, *ast.AliasNode:
+		return true
+	default:
+		return false
+	}
 }
 
 // isPlainKey reports whether key is a string, or the null that an unquoted
@@ -207,10 +262,13 @@ func (c *colorValue) UnmarshalYAML(node ast.Node) error {
 	return nil
 }
 
-// parseColor reads a color name, a 256-color number or "#rrggbb".
+// parseColor reads a color name, a decimal 256-color number or "#rrggbb".
 func parseColor(node ast.Node) (theme.Color, bool) {
 	switch n := node.(type) {
 	case *ast.IntegerNode:
+		if !isDecimal(n.GetToken().Value) {
+			return theme.Color{}, false
+		}
 		if v, ok := n.Value.(uint64); ok && v <= 255 {
 			return theme.Indexed(uint8(v)), true
 		}
@@ -227,15 +285,8 @@ func parseColor(node ast.Node) (theme.Color, bool) {
 	return theme.Color{}, false
 }
 
-type flagValue bool
-
-func (f *flagValue) UnmarshalYAML(node ast.Node) error {
-	b, ok := node.(*ast.BoolNode)
-	if !ok {
-		return errorAt(node, fmt.Sprintf("invalid %q: want true or false", text(node)))
-	}
-	*f = flagValue(b.Value)
-	return nil
+func isDecimal(s string) bool {
+	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
 // text is how node reads in the config file.
@@ -258,16 +309,17 @@ func (e *configError) Error() string          { return e.msg }
 func (e *configError) GetToken() *token.Token { return e.tk }
 func (e *configError) GetMessage() string     { return e.msg }
 
-// locate prefixes err with the path, line and column it is about, the way
-// compilers do, so terminals and editors can jump to it.
-func locate(path string, err error) error {
+// withPosition prefixes err with PATH:LINE:COL when it has a position, and
+// with PATH otherwise.
+func withPosition(path string, err error) error {
 	var located interface {
 		GetToken() *token.Token
 		GetMessage() string
 	}
-	if errors.As(err, &located) && located.GetToken() != nil && located.GetToken().Position != nil {
-		pos := located.GetToken().Position
-		return fmt.Errorf("%s:%d:%d: %s", path, pos.Line, pos.Column, located.GetMessage())
+	if errors.As(err, &located) {
+		if tk := located.GetToken(); tk != nil && tk.Position != nil {
+			return fmt.Errorf("%s:%d:%d: %s", path, tk.Position.Line, tk.Position.Column, located.GetMessage())
+		}
 	}
 	return fmt.Errorf("%s: %w", path, err)
 }

@@ -40,18 +40,21 @@ func writeConfig(t *testing.T, dir, content string) string {
 	return path
 }
 
+const (
+	greenKeys = "theme:\n  key:\n    fg: green\n"
+	redKeys   = "theme:\n  key:\n    fg: red\n"
+)
+
+var greenKeyOutput = "\x1b[32mfoo\x1b[0m: " + styled("⟦str|bar⟧\n")
+
 func TestConfigThemeRestylesOnlyTheElementsItNames(t *testing.T) {
 	xdg := t.TempDir()
-	writeConfig(t, filepath.Join(xdg, "yeh"), "theme:\n  key:\n    fg: green\n")
+	writeConfig(t, filepath.Join(xdg, "yeh"), greenKeys)
 
 	got := runWithEnv(t, map[string]string{"XDG_CONFIG_HOME": xdg}, "foo: bar\n")
 
-	assertOutput(t, got, "\x1b[32mfoo\x1b[0m: "+styled("⟦str|bar⟧\n"))
+	assertOutput(t, got, greenKeyOutput)
 }
-
-const greenKeys = "theme:\n  key:\n    fg: green\n"
-
-var greenKeyOutput = "\x1b[32mfoo\x1b[0m: " + styled("⟦str|bar⟧\n")
 
 func TestConfigInHomeIsUsedWithoutXDGConfigHome(t *testing.T) {
 	home := t.TempDir()
@@ -131,16 +134,20 @@ func TestStyleOfANamedElementReplacesItsDefault(t *testing.T) {
 	assertOutput(t, got, "\x1b[1mfoo\x1b[0m: "+styled("⟦str|bar⟧\n"))
 }
 
-// TestConfigColorModePrecedence covers every combination of the config color
-// setting, NO_COLOR and terminal, each without a flag, with -C and with -M:
-// flags beat the config, whose always and never beat NO_COLOR, and auto
-// leaves the choice to NO_COLOR and the terminal.
+// TestConfigColorModePrecedence covers every combination of the config file's
+// color mode, NO_COLOR and terminal, each without a flag, with -C and with -M:
+// flags beat the config file, whose always and never beat NO_COLOR, while auto
+// or no color key leaves the choice to NO_COLOR and the terminal.
 func TestConfigColorModePrecedence(t *testing.T) {
 	cases := []struct {
-		color             string
-		noColor, terminal bool
-		none, c, m        bool
+		color                               string
+		noColor, terminal                   bool
+		stylesWithoutFlag, stylesC, stylesM bool
 	}{
+		{"", false, true, true, true, false},
+		{"", false, false, false, true, false},
+		{"", true, true, false, true, false},
+		{"", true, false, false, true, false},
 		{"auto", false, true, true, true, false},
 		{"auto", false, false, false, true, false},
 		{"auto", true, true, false, true, false},
@@ -155,12 +162,15 @@ func TestConfigColorModePrecedence(t *testing.T) {
 		{"never", true, false, false, true, false},
 	}
 	for _, c := range cases {
-		path := writeConfig(t, t.TempDir(), "color: "+c.color+"\n")
-		env := map[string]string{"YEH_CONFIG": path}
+		config := "theme: {}\n"
+		if c.color != "" {
+			config = "color: " + c.color + "\n"
+		}
+		env := map[string]string{"YEH_CONFIG": writeConfig(t, t.TempDir(), config)}
 		if c.noColor {
 			env["NO_COLOR"] = "1"
 		}
-		for flag, styles := range map[string]bool{"": c.none, "-C": c.c, "-M": c.m} {
+		for flag, styles := range map[string]bool{"": c.stylesWithoutFlag, "-C": c.stylesC, "-M": c.stylesM} {
 			name := fmt.Sprintf("color=%s NO_COLOR=%t terminal=%t flag=%q", c.color, c.noColor, c.terminal, flag)
 			t.Run(name, func(t *testing.T) {
 				var args []string
@@ -201,7 +211,16 @@ func TestInvalidConfigFailsNamingTheProblemAndWhereItIs(t *testing.T) {
 		{"negative color number", "theme:\n  key: {bg: -1}\n", `2:13: invalid color "-1": ` + wantColor},
 		{"short hex color", "theme:\n  key: {fg: \"#f80\"}\n", `2:13: invalid color "#f80": ` + wantColor},
 		{"unquoted hex color", "theme:\n  key:\n    fg: #ff8000\n", `3:5: fg has no color; quote "#rrggbb" colors, since an unquoted # starts a comment`},
-		{"attribute not a bool", "theme:\n  key: {bold: maybe}\n", `2:15: invalid "maybe": want true or false`},
+		{"hex color number", "theme:\n  key: {fg: 0x10}\n", `2:13: invalid color "0x10": ` + wantColor},
+		{"octal color number", "theme:\n  key: {fg: 0o17}\n", `2:13: invalid color "0o17": ` + wantColor},
+		{"color number with underscore", "theme:\n  key: {fg: 1_0}\n", `2:13: invalid color "1_0": ` + wantColor},
+		{"attribute not a bool", "theme:\n  key: {bold: maybe}\n", `2:15: invalid bold "maybe": want true or false`},
+		{"empty attribute", "theme:\n  key:\n    underline:\n", `3:5: underline has no value; want true or false`},
+		{"empty color mode", "color:\n", `1:1: color has no value; want auto, always or never`},
+		{"sequence at the top", "- color\n", `1:1: sequence was used where mapping is expected`},
+		{"scalar at the top", "auto\n", `1:1: string was used where mapping is expected`},
+		{"second document", "theme: {}\n---\ncolor: never\n", `2:1: the config file must hold one document`},
+		{"second document after a leading marker", "---\ntheme: {}\n---\ncolor: never\n", `3:1: the config file must hold one document`},
 		{"duplicate element", "theme:\n  key: {}\n  key: {}\n", `3:3: mapping key "key" already defined at [2:3]`},
 		{"syntax error", "theme:\n  key: [\n", `2:8: sequence end token ']' not found`},
 	}
@@ -217,6 +236,16 @@ func TestInvalidConfigFailsNamingTheProblemAndWhereItIs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConfigMayStartWithADirectivesEndMarker(t *testing.T) {
+	path := writeConfig(t, t.TempDir(), "---\n"+greenKeys)
+
+	assertOutput(t, runWithEnv(t, nil, "foo: bar\n", "--config", path), greenKeyOutput)
+}
+
+func TestEmptyConfigFlagIsAUsageError(t *testing.T) {
+	assertUsageError(t, runWithEnv(t, nil, "foo: bar\n", "--config", ""), "--config needs a path")
 }
 
 func TestAnchorsAndAliasesWorkInTheTheme(t *testing.T) {
@@ -238,7 +267,7 @@ func TestHelpAndVersionIgnoreAnInvalidConfig(t *testing.T) {
 
 func TestYEHConfigBeatsXDGConfigHome(t *testing.T) {
 	xdg := t.TempDir()
-	writeConfig(t, filepath.Join(xdg, "yeh"), "theme:\n  key:\n    fg: red\n")
+	writeConfig(t, filepath.Join(xdg, "yeh"), redKeys)
 	explicit := writeConfig(t, t.TempDir(), greenKeys)
 
 	got := runWithEnv(t, map[string]string{"XDG_CONFIG_HOME": xdg, "YEH_CONFIG": explicit}, "foo: bar\n")
@@ -249,7 +278,7 @@ func TestYEHConfigBeatsXDGConfigHome(t *testing.T) {
 func TestConfigFlagBeatsYEHConfigAndResolvesAgainstTheWorkingDirectory(t *testing.T) {
 	dir := t.TempDir()
 	writeConfig(t, filepath.Join(dir, "themes"), greenKeys)
-	other := writeConfig(t, t.TempDir(), "theme:\n  key:\n    fg: red\n")
+	other := writeConfig(t, t.TempDir(), redKeys)
 
 	got := runWith(t, func(p *cli.Process) {
 		p.Dir = dir

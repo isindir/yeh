@@ -115,19 +115,20 @@ func (c Color) params(background bool) string {
 		}
 		return strconv.Itoa(base + int(c.n))
 	case indexed:
-		if background {
-			return "48;5;" + strconv.Itoa(int(c.n))
-		}
-		return "38;5;" + strconv.Itoa(int(c.n))
+		return extended(background) + ";5;" + strconv.Itoa(int(c.n))
 	case rgb:
-		prefix := "38;2;"
-		if background {
-			prefix = "48;2;"
-		}
-		return prefix + strconv.Itoa(int(c.r)) + ";" + strconv.Itoa(int(c.g)) + ";" + strconv.Itoa(int(c.b))
+		return extended(background) + ";2;" + strconv.Itoa(int(c.r)) + ";" + strconv.Itoa(int(c.g)) + ";" + strconv.Itoa(int(c.b))
 	default:
 		return ""
 	}
+}
+
+// extended is the parameter that introduces a 256-color or 24-bit color.
+func extended(background bool) string {
+	if background {
+		return "48"
+	}
+	return "38"
 }
 
 // Style is how one element is drawn.

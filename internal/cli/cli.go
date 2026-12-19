@@ -42,14 +42,16 @@ Flags:
 
 Environment:
   NO_COLOR                 when set and not empty, never apply colors;
-                           -C, -M and the config file take precedence
+                           -C, -M and the config file's color: always
+                           or never take precedence
   YEH_CONFIG               read the config file at this path; --config
                            takes precedence
 
 Config file:
-  Read from --config, YEH_CONFIG, $XDG_CONFIG_HOME/yeh/config.yaml or
-  ~/.config/yeh/config.yaml, the first that is set. It may set the color
-  mode and restyle elements; elements it leaves out keep their style:
+  Read from --config PATH, else YEH_CONFIG, else
+  $XDG_CONFIG_HOME/yeh/config.yaml when XDG_CONFIG_HOME is an absolute
+  path, else ~/.config/yeh/config.yaml. It may set the color mode and
+  restyle elements; elements it leaves out keep their style:
 
     color: auto            # auto, always or never
     theme:
@@ -123,21 +125,16 @@ func Run(p Process) int {
 		return writeOrFail(p, resolveVersion(p.Version)+"\n")
 	}
 	if colorOutput && monochromeOutput {
-		_, _ = fmt.Fprintln(p.Stderr, "-C/--color-output and -M/--monochrome-output cannot be used together")
-		flags.Usage()
-		return exitUsage
+		return usageError(p, flags, "-C/--color-output and -M/--monochrome-output cannot be used together")
+	}
+	if *configPath == "" && isSet(flags, "config") {
+		return usageError(p, flags, "--config needs a path")
 	}
 
 	if len(inputs) == 0 {
 		inputs = []string{stdinName}
 	}
-	if *configPath == "" {
-		*configPath = p.getenv("YEH_CONFIG")
-	}
-	if *configPath != "" {
-		*configPath = p.resolve(*configPath)
-	}
-	cfg, err := config.Load(*configPath, p.LookupEnv)
+	cfg, err := config.Load(*configPath, p.Dir, p.LookupEnv)
 	if err != nil {
 		reportError(p, err)
 		return exitFailure
@@ -206,6 +203,18 @@ func highlightInput(p Process, name string, th *theme.Theme) error {
 		return err
 	}
 	return render.Render(p.Stdout, string(src), *th)
+}
+
+func isSet(flags *flag.FlagSet, name string) bool {
+	set := false
+	flags.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
+func usageError(p Process, flags *flag.FlagSet, msg string) int {
+	_, _ = fmt.Fprintln(p.Stderr, msg)
+	flags.Usage()
+	return exitUsage
 }
 
 func writeOrFail(p Process, s string) int {
