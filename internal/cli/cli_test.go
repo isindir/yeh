@@ -2,24 +2,19 @@ package cli_test
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/isindir/yeh/internal/cli"
 )
 
 const testVersion = "v1.2.3"
-
-const (
-	reset     = "\x1b[0m"
-	keyColor  = "\x1b[91m"
-	strColor  = "\x1b[33m"
-	numColor  = "\x1b[34m"
-	blockText = "\x1b[38;5;251m"
-	invalid   = "\x1b[30;101m"
-)
 
 type result struct {
 	stdout string
@@ -86,7 +81,7 @@ func writeFile(t *testing.T, dir, name, content string) {
 }
 
 func TestHighlightsStdin(t *testing.T) {
-	assertOutput(t, run(t, "foo: bar\n"), keyColor+"foo"+reset+": "+strColor+"bar"+reset+"\n")
+	assertOutput(t, run(t, "foo: bar\n"), styled("⟦key|foo⟧: ⟦str|bar⟧\n"))
 }
 
 func TestHighlightsFileArgumentsInOrder(t *testing.T) {
@@ -96,7 +91,7 @@ func TestHighlightsFileArgumentsInOrder(t *testing.T) {
 
 	got := runIn(t, dir, "ignored: stdin\n", "b.yaml", "a.yaml")
 
-	assertOutput(t, got, keyColor+"b"+reset+": "+strColor+"x"+reset+"\n"+keyColor+"a"+reset+": "+numColor+"1"+reset+"\n")
+	assertOutput(t, got, styled("⟦key|b⟧: ⟦str|x⟧\n⟦key|a⟧: ⟦blue|1⟧\n"))
 }
 
 func TestHighlightsAbsoluteFilePath(t *testing.T) {
@@ -105,7 +100,7 @@ func TestHighlightsAbsoluteFilePath(t *testing.T) {
 
 	got := run(t, "", filepath.Join(elsewhere, "a.yaml"))
 
-	assertOutput(t, got, keyColor+"a"+reset+": "+numColor+"1"+reset+"\n")
+	assertOutput(t, got, styled("⟦key|a⟧: ⟦blue|1⟧\n"))
 }
 
 func TestDashReadsStdinAtItsPosition(t *testing.T) {
@@ -114,7 +109,7 @@ func TestDashReadsStdinAtItsPosition(t *testing.T) {
 
 	got := runIn(t, dir, "s: y\n", "-", "a.yaml")
 
-	assertOutput(t, got, keyColor+"s"+reset+": "+strColor+"y"+reset+"\n"+keyColor+"a"+reset+": "+numColor+"1"+reset+"\n")
+	assertOutput(t, got, styled("⟦key|s⟧: ⟦str|y⟧\n⟦key|a⟧: ⟦blue|1⟧\n"))
 }
 
 func TestUnreadableFileReportsErrorAndContinues(t *testing.T) {
@@ -123,7 +118,7 @@ func TestUnreadableFileReportsErrorAndContinues(t *testing.T) {
 
 	got := runIn(t, dir, "", "missing.yaml", "a.yaml")
 
-	want := keyColor + "a" + reset + ": " + numColor + "1" + reset + "\n"
+	want := styled("⟦key|a⟧: ⟦blue|1⟧\n")
 	if got.code != 1 || got.stdout != want {
 		t.Errorf("got %+v, want stdout %q and exit 1", got, want)
 	}
@@ -142,6 +137,36 @@ func TestDirectoryArgumentReportsError(t *testing.T) {
 
 	if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "conf.d") {
 		t.Errorf("got %+v, want exit 1 with an error naming conf.d", got)
+	}
+}
+
+func TestHighlightsLinesLongerThan64KiB(t *testing.T) {
+	long := strings.Repeat("x", 100*1024)
+
+	got := run(t, "a: "+long+"\nb: y\n")
+
+	assertOutput(t, got, styled("⟦key|a⟧: ⟦str|"+long+"⟧\n⟦key|b⟧: ⟦str|y⟧\n"))
+}
+
+func TestSyntaxErrorsAreNotLookedForInMappingsTooLargeToParseInLinearTime(t *testing.T) {
+	var input, want strings.Builder
+	for i := range 50_000 {
+		fmt.Fprintf(&input, "k%d: v\n", i)
+		fmt.Fprintf(&want, "⟦key|k%d⟧: ⟦str|v⟧\n", i)
+	}
+	input.WriteString("a: b: c\n")
+	want.WriteString("⟦key|a⟧: ⟦key|b⟧: ⟦str|c⟧\n")
+
+	assertOutput(t, run(t, input.String()), styled(want.String()))
+}
+
+func TestReadErrorReportsAndFails(t *testing.T) {
+	failing := io.MultiReader(strings.NewReader("a: 1\n"), iotest.ErrReader(errors.New("disk on fire")))
+
+	got := runWith(t, func(p *cli.Process) { p.Stdin = failing })
+
+	if got.code != 1 || got.stderr != "yeh: -: disk on fire\n" {
+		t.Errorf("got %+v, want exit 1 and the read error on stderr", got)
 	}
 }
 
@@ -191,7 +216,7 @@ func TestDoubleDashEndsFlags(t *testing.T) {
 
 	got := runIn(t, dir, "", "--", "--version")
 
-	assertOutput(t, got, keyColor+"a"+reset+": "+numColor+"1"+reset+"\n")
+	assertOutput(t, got, styled("⟦key|a⟧: ⟦blue|1⟧\n"))
 }
 
 func TestOldSubcommandsAreTreatedAsFiles(t *testing.T) {
