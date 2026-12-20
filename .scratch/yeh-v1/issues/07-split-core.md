@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (`yeh` identity, flags and the test entry point)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `split` subcommand with `-o`/`--output-dir` (default current directory, created if missing), `--force`, and file arguments or stdin
 - [x] Each split file is a byte slice of the original input; document boundaries come from the lexer

@@ -16,18 +16,38 @@ import (
 var splitUsage = `Usage: yeh split [flags] [FILE...]
 
 Write each document of the stream from each FILE in order, or from stdin when
-no FILE is given or FILE is -, to its own split file named NNN.yaml by its
-index, and print the path of each file written. Comments go with the document
-they belong to, and nothing else is changed.
+no FILE is given or FILE is -, to its own split file, and print the path of
+each file written. Comments go with the document they belong to, and nothing
+else is changed.
+
+Split files are named NNN-<kind>-<namespace>-<name>.yaml from the document's
+kind and metadata, where NNN is its index and the namespace only appears when
+set. Each part is lowercased, and every run of characters other than letters,
+digits and dots, dashes and underscores included, becomes a single _, so a
+dash only separates parts. Documents without a kind or a name are named
+NNN.yaml.
+
+With --name TPL, split files are named NNN-<TPL>.yaml instead, where TPL is a
+Go template using .Kind, .Name, .Namespace and .APIVersion, each as written in
+the document and empty when absent. The rendered name is lowercased, every
+character other than letters, digits, dots and underscores becomes a -, and
+each run of dashes or of underscores becomes a single - or a single _. When
+nothing is left, the name is NNN.yaml. .yaml is not added when the rendered
+name already ends in .yaml or .yml.
+
+Documents that are not valid YAML are named NNN.yaml, with or without --name.
 
 Nothing is written when any split file already exists, unless --force is given.
 
 Flags:
   -o, --output-dir DIR     write split files to DIR, creating it if missing;
                            the default is the current directory
+      --name TPL           name split files from the template TPL; see above
       --force              overwrite existing split files
   -h, --help               show this help
 `
+
+var errNothingWritten = errors.New("nothing was written")
 
 // runSplit runs the split command with the arguments that follow "split".
 func runSplit(p Process, args []string) int {
@@ -41,6 +61,7 @@ func runSplit(p Process, args []string) int {
 	flags.StringVar(&outputDir, "o", ".", "")
 	flags.StringVar(&outputDir, "output-dir", ".", "")
 	force := flags.Bool("force", false, "")
+	nameTemplate := flags.String("name", "", "")
 
 	inputs, err := parseInterspersed(flags, args)
 	if err != nil {
@@ -51,6 +72,10 @@ func runSplit(p Process, args []string) int {
 	}
 	if outputDir == "" {
 		return usageError(p, flags, "-o/--output-dir needs a directory")
+	}
+	namer, err := split.NewNamer(*nameTemplate)
+	if err != nil {
+		return usageError(p, flags, fmt.Sprintf("--name is not a valid template: %v", err))
 	}
 	if len(inputs) == 0 {
 		inputs = []string{stdinName}
@@ -67,8 +92,15 @@ func runSplit(p Process, args []string) int {
 	}
 	width := max(3, len(strconv.Itoa(len(docs))))
 	paths := make([]string, len(docs))
-	for i := range docs {
-		paths[i] = filepath.Join(outputDir, fmt.Sprintf("%0*d.yaml", width, i+1))
+	for i, doc := range docs {
+		index := fmt.Sprintf("%0*d", width, i+1)
+		name, err := namer.FileName(index, doc)
+		if err != nil {
+			reportError(p, fmt.Errorf("--name failed for document %s: %w", index, err))
+			reportError(p, errNothingWritten)
+			return exitUsage
+		}
+		paths[i] = filepath.Join(outputDir, name)
 	}
 
 	if info, err := os.Stat(p.resolve(outputDir)); err == nil && !info.IsDir() {
@@ -117,9 +149,9 @@ func checkTargets(p Process, paths []string, force bool) (ok bool) {
 		ok = false
 	}
 	if clash {
-		reportError(p, errors.New("nothing was written; use --force to overwrite"))
+		reportError(p, fmt.Errorf("%w; use --force to overwrite", errNothingWritten))
 	} else if !ok {
-		reportError(p, errors.New("nothing was written"))
+		reportError(p, errNothingWritten)
 	}
 	return ok
 }

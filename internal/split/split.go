@@ -1,4 +1,5 @@
-// Package split cuts a stream into the text of each of its documents.
+// Package split cuts a stream into the text of each of its documents and
+// names the split file of each.
 package split
 
 import (
