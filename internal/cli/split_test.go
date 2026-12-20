@@ -481,7 +481,7 @@ func TestSplitHelpDescribesItsFlags(t *testing.T) {
 		"Usage: yeh split [flags] [FILE...]", "-o, --output-dir DIR", "--force", "stdin",
 		"NNN-<kind>-<namespace>-<name>.yaml", "NNN.yaml",
 		"--name TPL", ".Kind", ".Name", ".Namespace", ".APIVersion", ".yml",
-		"a single _", "a single -", "255 bytes",
+		"a single _", "a single -", "255 bytes", "checked before any is written", "full disk",
 	} {
 		if !strings.Contains(got.stdout, want) {
 			t.Errorf("split usage is missing %q:\n%s", want, got.stdout)

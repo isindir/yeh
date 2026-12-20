@@ -40,7 +40,10 @@ Documents that are not valid YAML are named NNN.yaml, with or without --name.
 Either way, the part of a name between NNN- and its ending is cut short where
 needed so that the name fits in 255 bytes.
 
-Nothing is written when any split file already exists, unless --force is given.
+Every split file is checked before any is written: when one already exists and
+--force is not given, or is a directory, nothing is written. An error while
+writing, such as a full disk, stops the run and leaves the split files already
+written, whose paths have been printed.
 
 Flags:
   -o, --output-dir DIR     write split files to DIR, creating it if missing;

@@ -124,7 +124,7 @@ yeh split --name '{{.Namespace}}/{{.Kind}}-{{.Name}}' -o out in.yaml   # out/001
 
 Either way, names longer than 255 bytes, the limit of most file systems, are cut short before their ending.
 
-Split files go to the current directory, or to `-o`/`--output-dir DIR`, which is created if missing. When any split file already exists, nothing is written unless `--force` is given. Run `yeh split -h` for the details.
+Split files go to the current directory, or to `-o`/`--output-dir DIR`, which is created if missing. Every split file is checked before any is written: when one already exists, nothing is written unless `--force` is given. An error while writing, such as a full disk, stops the run and leaves the split files already written, whose paths have been printed. Run `yeh split -h` for the details.
 
 ## Development
 
