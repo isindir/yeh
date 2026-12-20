@@ -128,7 +128,7 @@ Split files go to the current directory, or to `-o`/`--output-dir DIR`, which is
 
 ## Development
 
-Tools are pinned in `mise.toml`. Run `mise install`, then `mise run test`, `lint`, `vuln`, `build` or `snapshot`, the last of which builds the release archives into `dist/` without publishing them. `mise tasks` describes each one. CI runs the same tasks.
+Tools are pinned in `mise.toml`. Run `mise install`, then `mise run test`, `lint`, `vuln`, `build` or `snapshot`, the last of which builds the release archives into `dist/` without publishing them. `mise run clean` removes `bin/` and `dist/`. `mise tasks` describes each one. CI runs the same tasks.
 
 ## Releasing
 
