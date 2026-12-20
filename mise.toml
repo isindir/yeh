@@ -41,7 +41,7 @@ case "$tag" in
 *-*) skip='^$' ;;
 *) skip=- ;;
 esac
-previous=$(git -c versionsort.suffix=- tag --merged HEAD --list 'v*' --sort=-v:refname | grep -v -e "$skip" | grep -vxF "$tag" | head -n 1)
+previous=$(git -c versionsort.suffix=- tag --merged HEAD --no-contains HEAD --list 'v*' --sort=-v:refname | grep -v -e "$skip" | head -n 1 || true)
 GORELEASER_PREVIOUS_TAG=${previous:-$(git rev-list --max-parents=0 HEAD | tail -n 1)}
 export GORELEASER_PREVIOUS_TAG
 goreleaser release --clean
