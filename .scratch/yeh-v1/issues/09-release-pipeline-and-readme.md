@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] goreleaser builds linux, darwin and windows for amd64 and arm64, with the version set at build time; archives are tar.gz (zip on Windows) and include checksums
-- [ ] A tag-triggered workflow installs tools through the mise GitHub Action, runs test, lint and vuln, then goreleaser, and publishes GitHub build provenance attestations
-- [ ] `mise run` has a task for a local snapshot release that passes
-- [ ] README covers: what yeh is, `mise use github:isindir/yeh` install, highlighting usage and color mode, config file location and a theme example with every element, `split` usage with naming and `--force`, and credit to upstream `yh` under Apache-2.0
-- [ ] README states that the maintainer renames the GitHub repo to `isindir/yeh` before tagging `v1.0.0`
-- [ ] No Homebrew tap is configured
+- [x] goreleaser builds linux, darwin and windows for amd64 and arm64, with the version set at build time; archives are tar.gz (zip on Windows) and include checksums
+- [x] A tag-triggered workflow installs tools through the mise GitHub Action, runs test, lint and vuln, then goreleaser, and publishes GitHub build provenance attestations
+- [x] `mise run` has a task for a local snapshot release that passes
+- [x] README covers: what yeh is, `mise use github:isindir/yeh` install, highlighting usage and color mode, config file location and a theme example with every element, `split` usage with naming and `--force`, and credit to upstream `yh` under Apache-2.0
+- [x] README states that the maintainer renames the GitHub repo to `isindir/yeh` before tagging `v1.0.0`
+- [x] No Homebrew tap is configured
