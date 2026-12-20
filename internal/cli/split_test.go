@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/isindir/yeh/internal/cli"
 )
 
 // files returns the content of every file under dir by slash-separated
@@ -469,6 +471,40 @@ func TestSplitUnreadableInputFailsBeforeWritingAnything(t *testing.T) {
 		t.Errorf("got %+v, want exit 1 with an error naming missing.yaml", got)
 	}
 	assertFiles(t, dir, map[string]string{"a.yaml": "a: 1\n"})
+}
+
+func TestSplitPanicWhileSplittingFailsBeforeWritingAnything(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "a.yaml", "a: 1\n")
+	cli.PanicWhileSplitting(t, "boom")
+
+	got := runIn(t, dir, "boom: 1\n", "split", "-o", "out", "a.yaml", "-")
+
+	want := result{code: 1, stderr: "yeh: -: could not split: injected failure\n"}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	assertFiles(t, dir, map[string]string{"a.yaml": "a: 1\n"})
+}
+
+func TestSplitPanicWhileNamingNamesTheDocumentByIndexWithAWarning(t *testing.T) {
+	dir := t.TempDir()
+	cli.PanicWhileNaming(t, "boom")
+	stdin := "kind: Pod\nmetadata:\n  name: a\n---\nkind: Pod\nmetadata:\n  name: boom\n"
+
+	got := runIn(t, dir, stdin, "split")
+
+	want := result{
+		stdout: "001-pod-a.yaml\n002.yaml\n",
+		stderr: "yeh: warning: document 002: could not read its kind and metadata, so it is named 002.yaml: injected failure\n",
+	}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	assertFiles(t, dir, map[string]string{
+		"001-pod-a.yaml": "kind: Pod\nmetadata:\n  name: a\n",
+		"002.yaml":       "kind: Pod\nmetadata:\n  name: boom\n",
+	})
 }
 
 func TestSplitHelpDescribesItsFlags(t *testing.T) {

@@ -61,7 +61,7 @@ func NewNamer(text string) (Namer, error) {
 func (n Namer) FileName(index, doc string) (string, error) {
 	fields, ok := readFields(doc)
 	if !ok {
-		return withIndex(index, "", defaultExt), nil
+		return IndexName(index), nil
 	}
 	if n.template == nil {
 		return withIndex(index, defaultAfterIndex(fields), defaultExt), nil
@@ -79,6 +79,10 @@ func (n Namer) FileName(index, doc string) (string, error) {
 	}
 	return withIndex(index, safeRendered(afterIndex), ext), nil
 }
+
+// IndexName returns the split file name of a document that cannot be read for
+// naming: the index alone.
+func IndexName(index string) string { return withIndex(index, "", defaultExt) }
 
 // defaultAfterIndex returns the part of a default name after the index: the
 // kind, namespace and name joined by dashes, or nothing when the kind or the

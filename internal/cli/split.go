@@ -94,13 +94,22 @@ func runSplit(p Process, args []string) int {
 			reportError(p, err)
 			return exitFailure
 		}
-		docs = append(docs, split.Documents(src)...)
+		found, failure := documentsSafely(src)
+		if failure != nil {
+			reportError(p, fmt.Errorf("%s: could not split: %v", name, failure))
+			return exitFailure
+		}
+		docs = append(docs, found...)
 	}
 	width := max(3, len(strconv.Itoa(len(docs))))
 	paths := make([]string, len(docs))
 	for i, doc := range docs {
 		index := fmt.Sprintf("%0*d", width, i+1)
-		name, err := namer.FileName(index, doc)
+		name, failure, err := fileNameSafely(namer, index, doc)
+		if failure != nil {
+			_, _ = fmt.Fprintf(p.Stderr, "yeh: warning: document %s: could not read its kind and metadata, so it is named %s: %v\n",
+				index, name, failure)
+		}
 		if err != nil {
 			reportError(p, fmt.Errorf("--name failed for document %s: %w", index, err))
 			reportError(p, errNothingWritten)
@@ -130,6 +139,32 @@ func runSplit(p Process, args []string) int {
 		}
 	}
 	return exitOK
+}
+
+// splitDocuments and nameFile are replaced in tests to make splitting and
+// naming fail.
+var (
+	splitDocuments = split.Documents
+	nameFile       = split.Namer.FileName
+)
+
+// documentsSafely returns the documents of src, or the value of any panic
+// while cutting src into them.
+func documentsSafely(src string) (docs []string, failure any) {
+	defer func() { failure = recover() }()
+	return splitDocuments(src), nil
+}
+
+// fileNameSafely returns the split file name of doc from namer. When naming
+// panics, it returns the name by index alone and the value of the panic.
+func fileNameSafely(namer split.Namer, index, doc string) (name string, failure any, err error) {
+	defer func() {
+		if failure = recover(); failure != nil {
+			name, err = split.IndexName(index), nil
+		}
+	}()
+	name, err = nameFile(namer, index, doc)
+	return name, nil, err
 }
 
 // checkTargets reports every path that cannot be written: one that exists

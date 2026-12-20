@@ -122,7 +122,7 @@ out/003.yaml
 yeh split --name '{{.Namespace}}/{{.Kind}}-{{.Name}}' -o out in.yaml   # out/001-shop-service-web.yaml
 ```
 
-Either way, names longer than 255 bytes, the limit of most file systems, are cut short before their ending.
+Either way, names longer than 255 bytes, the limit of most file systems, are cut short before their ending. If reading a document's `kind` and `metadata` crashes, that document is named `NNN.yaml` and a warning is printed; if cutting an input into documents crashes, the run stops before anything is written.
 
 Split files go to the current directory, or to `-o`/`--output-dir DIR`, which is created if missing. Every split file is checked before any is written: when one already exists, nothing is written unless `--force` is given. An error while writing, such as a full disk, stops the run and leaves the split files already written, whose paths have been printed. Run `yeh split -h` for the details.
 
