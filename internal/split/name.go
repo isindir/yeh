@@ -8,15 +8,12 @@ import (
 	"github.com/goccy/go-yaml"
 )
 
-// fields are what a document's split file name is made from, as written in
-// the document, each empty when absent.
-type fields struct {
-	Kind, Name, Namespace, APIVersion string
-}
+const defaultExt = ".yaml"
 
-// readFields reads the naming fields of doc, or reports that doc cannot be
-// read for naming.
-func readFields(doc string) (fields, bool) {
+// readFields returns what a document's split file name is made from by
+// template field name, each as written in doc and empty when absent, or
+// reports that doc cannot be read for naming.
+func readFields(doc string) (map[string]string, bool) {
 	var m struct {
 		APIVersion string `yaml:"apiVersion"`
 		Kind       string `yaml:"kind"`
@@ -26,9 +23,16 @@ func readFields(doc string) (fields, bool) {
 		} `yaml:"metadata"`
 	}
 	if err := yaml.Unmarshal([]byte(doc), &m); err != nil {
-		return fields{}, false
+		return nil, false
 	}
-	return fields{Kind: m.Kind, Name: m.Metadata.Name, Namespace: m.Metadata.Namespace, APIVersion: m.APIVersion}, true
+	// A map rather than a struct, so that missingkey=error rejects a field
+	// that does not exist with a message naming only that field.
+	return map[string]string{
+		"Kind":       m.Kind,
+		"Name":       m.Metadata.Name,
+		"Namespace":  m.Metadata.Namespace,
+		"APIVersion": m.APIVersion,
+	}, true
 }
 
 // Namer names split files from a document's fields, by a template or by
@@ -54,32 +58,32 @@ func NewNamer(text string) (Namer, error) {
 // FileName returns the split file name of doc, starting with index, which is
 // all there is to it when doc cannot be read for naming.
 func (n Namer) FileName(index, doc string) (string, error) {
-	f, ok := readFields(doc)
+	fields, ok := readFields(doc)
 	if !ok {
-		return index + ".yaml", nil
+		return withIndex(index, "", defaultExt), nil
 	}
 	if n.template == nil {
-		return join(index, defaultStem(f), ".yaml"), nil
+		return withIndex(index, defaultAfterIndex(fields), defaultExt), nil
 	}
 	var rendered strings.Builder
-	data := map[string]string{"Kind": f.Kind, "Name": f.Name, "Namespace": f.Namespace, "APIVersion": f.APIVersion}
-	if err := n.template.Execute(&rendered, data); err != nil {
+	if err := n.template.Execute(&rendered, fields); err != nil {
 		return "", err
 	}
-	stem, ext := strings.ToLower(strings.TrimSpace(rendered.String())), ".yaml"
+	afterIndex, ext := strings.ToLower(strings.TrimSpace(rendered.String())), defaultExt
 	for _, e := range []string{".yaml", ".yml"} {
-		if trimmed, ok := strings.CutSuffix(stem, e); ok {
-			stem, ext = trimmed, e
+		if trimmed, ok := strings.CutSuffix(afterIndex, e); ok {
+			afterIndex, ext = trimmed, e
 			break
 		}
 	}
-	return join(index, safeName(stem), ext), nil
+	return withIndex(index, safeRendered(afterIndex), ext), nil
 }
 
-// defaultStem names a document by its kind, namespace and name, or not at all
-// when it lacks a kind or a name.
-func defaultStem(f fields) string {
-	kind, name, namespace := safeName(f.Kind), safeName(f.Name), safeName(f.Namespace)
+// defaultAfterIndex returns the part of a default name after the index: the
+// kind, namespace and name joined by dashes, or nothing when the kind or the
+// name is missing.
+func defaultAfterIndex(fields map[string]string) string {
+	kind, name, namespace := safePart(fields["Kind"]), safePart(fields["Name"]), safePart(fields["Namespace"])
 	switch {
 	case kind == "" || name == "":
 		return ""
@@ -90,29 +94,49 @@ func defaultStem(f fields) string {
 	}
 }
 
-// join returns the file name made of index, then stem unless it is empty, then
-// ext.
-func join(index, stem, ext string) string {
-	if stem == "" {
+// withIndex returns the file name made of index, then afterIndex unless it is
+// empty, then ext.
+func withIndex(index, afterIndex, ext string) string {
+	if afterIndex == "" {
 		return index + ext
 	}
-	return index + "-" + stem + ext
+	return index + "-" + afterIndex + ext
 }
 
-// safeName returns s lowercased and usable in a file name on any platform:
-// every run of characters other than letters, digits, '.', '_' and '-'
-// becomes a single '-', and dots and dashes are trimmed from both ends.
-func safeName(s string) string {
-	var b strings.Builder
-	replaced := false
-	for _, r := range strings.ToLower(s) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("._-", r) {
-			b.WriteRune(r)
-			replaced = false
-		} else if !replaced {
-			b.WriteByte('-')
-			replaced = true
+// safePart returns s as one part of a default name: every run of characters
+// other than letters, digits, marks and dots, dashes and underscores
+// included, becomes a single '_', so that a dash only separates parts.
+func safePart(s string) string {
+	return safeName(s, func(rune) rune { return '_' })
+}
+
+// safeRendered returns s, rendered by a --name template, made safe: every
+// character other than letters, digits, marks, dots and underscores becomes a
+// '-', and each run of dashes or of underscores becomes a single one.
+func safeRendered(s string) string {
+	return safeName(s, func(r rune) rune {
+		if r == '_' {
+			return '_'
 		}
+		return '-'
+	})
+}
+
+// safeName returns s lowercased and usable in a file name on any platform,
+// with every character other than letters, digits, marks and dots replaced
+// by replace and each run of one replacement collapsed to a single one, and
+// dots and replacements trimmed from both ends.
+func safeName(s string, replace func(rune) rune) string {
+	var b strings.Builder
+	var last rune
+	for _, r := range strings.ToLower(s) {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) && r != '.' {
+			if r = replace(r); r == last {
+				continue
+			}
+		}
+		b.WriteRune(r)
+		last = r
 	}
-	return strings.Trim(b.String(), ".-")
+	return strings.Trim(b.String(), "._-")
 }

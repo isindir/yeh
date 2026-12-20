@@ -97,23 +97,38 @@ func TestSplitNamesKubernetesDocuments(t *testing.T) {
 		},
 		{
 			name: "every part is lowercased",
-			doc:  "kind: Deployment\nmetadata:\n  name: Web-Frontend\n  namespace: Shop\n",
-			want: "001-deployment-shop-web-frontend.yaml",
+			doc:  "kind: Deployment\nmetadata:\n  name: Web\n  namespace: Shop\n",
+			want: "001-deployment-shop-web.yaml",
+		},
+		{
+			name: "dashes within a part become underscores so dashes only separate parts",
+			doc:  "kind: Deployment\nmetadata:\n  name: core-dns\n  namespace: kube-system\n",
+			want: "001-deployment-kube_system-core_dns.yaml",
+		},
+		{
+			name: "runs of dashes and underscores become one underscore",
+			doc:  "kind: Deployment\nmetadata:\n  name: web--front__end-_x\n",
+			want: "001-deployment-web_front_end_x.yaml",
 		},
 		{
 			name: "path separators cannot leave the output directory",
 			doc:  "kind: Secret\nmetadata:\n  name: ../../etc/passwd\n  namespace: 'a\\b'\n",
-			want: "001-secret-a-b-etc-passwd.yaml",
+			want: "001-secret-a_b-etc_passwd.yaml",
 		},
 		{
-			name: "other unsafe characters are replaced",
-			doc:  "kind: My Kind\nmetadata:\n  name: 'app:v2 *new?'\n",
-			want: "001-my-kind-app-v2-new.yaml",
+			name: "other unsafe characters become one underscore with their neighbours",
+			doc:  "kind: My Kind\nmetadata:\n  name: 'app:v2 *new-?'\n",
+			want: "001-my_kind-app_v2_new.yaml",
 		},
 		{
 			name: "letters outside ASCII are kept",
 			doc:  "kind: ConfigMap\nmetadata:\n  name: Café\n",
 			want: "001-configmap-café.yaml",
+		},
+		{
+			name: "letters with separate accent marks are kept whole",
+			doc:  "kind: ConfigMap\nmetadata:\n  name: \"cafe\\u0301-bar\"\n",
+			want: "001-configmap-cafe\u0301_bar.yaml",
 		},
 		{
 			name: "a namespace with nothing safe in it is left out",
@@ -218,6 +233,18 @@ func TestSplitNameTemplate(t *testing.T) {
 			doc:      deployment,
 			want:     "001-shop-web-copy.yaml",
 		},
+		{
+			name:     "dashes in the rendered name are kept",
+			template: "{{.Namespace}}-{{.Name}}",
+			doc:      "kind: Deployment\nmetadata:\n  name: core-dns\n  namespace: kube-system\n",
+			want:     "001-kube-system-core-dns.yaml",
+		},
+		{
+			name:     "runs of dashes or of underscores in the rendered name collapse",
+			template: "{{.Kind}}--/{{.Name}}__x",
+			doc:      deployment,
+			want:     "001-deployment-web_x.yaml",
+		},
 		{name: "a .yaml ending is not doubled", template: "{{.Name}}.yaml", doc: deployment, want: "001-web.yaml"},
 		{name: "a .yml ending is kept", template: "{{.Name}}.yml", doc: deployment, want: "001-web.yml"},
 		{name: "endings are lowercased too", template: "{{.Name}}.YML", doc: deployment, want: "001-web.yml"},
@@ -246,14 +273,13 @@ func TestSplitNameTemplateThatFailsForAnyDocumentIsAUsageErrorAndWritesNothing(t
 
 	got := runIn(t, dir, stdin, "split", "--name", "{{if .Namespace}}{{.Labels}}{{end}}")
 
-	assertUsageError(t, got, "--name")
-	for _, want := range []string{"002", "Labels", "nothing was written"} {
+	if got.code != 2 || got.stdout != "" || strings.Contains(got.stderr, "Usage:") {
+		t.Errorf("got %+v, want exit 2, empty stdout and no usage", got)
+	}
+	for _, want := range []string{"yeh: --name", "002", "Labels", "nothing was written"} {
 		if !strings.Contains(got.stderr, want) {
 			t.Errorf("stderr is missing %q:\n%s", want, got.stderr)
 		}
-	}
-	if strings.Contains(got.stderr, "split.") {
-		t.Errorf("stderr names yeh's internals:\n%s", got.stderr)
 	}
 	assertFiles(t, dir, map[string]string{})
 }
@@ -416,6 +442,7 @@ func TestSplitHelpDescribesItsFlags(t *testing.T) {
 		"Usage: yeh split [flags] [FILE...]", "-o, --output-dir DIR", "--force", "stdin",
 		"NNN-<kind>-<namespace>-<name>.yaml", "NNN.yaml",
 		"--name TPL", ".Kind", ".Name", ".Namespace", ".APIVersion", ".yml",
+		"a single _", "a single -",
 	} {
 		if !strings.Contains(got.stdout, want) {
 			t.Errorf("split usage is missing %q:\n%s", want, got.stdout)

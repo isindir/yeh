@@ -7,9 +7,9 @@
 **Status:** ready-for-agent
 
 - [x] Documents with `kind` and `metadata.name` are named `NNN-<kind>-<name>.yaml`, with `-<namespace>` inserted before the name when `metadata.namespace` is present
-- [x] Name parts are lowercased and made filesystem-safe
+- [x] Name parts are lowercased and made filesystem-safe; within a part, every run of dashes, underscores and other unsafe characters becomes a single `_`, so a dash only separates parts
 - [x] Documents without `kind` or `metadata.name`, or that cannot be read for naming (invalid YAML), fall back to `NNN.yaml` and are still written
-- [x] `--name TPL` renders a Go template with `.Kind`, `.Name`, `.Namespace` and `.APIVersion` (empty when absent); the index prefix is always prepended outside the template
+- [x] `--name TPL` renders a Go template with `.Kind`, `.Name`, `.Namespace` and `.APIVersion` (empty when absent); the index prefix is always prepended outside the template; the rendered name is lowercased, unsafe characters become `-`, and each run of dashes or of underscores collapses to one
 - [x] `.yaml` is appended unless the rendered name already ends in `.yaml` or `.yml`
 - [x] An invalid template fails before anything is written
 - [x] Reading metadata never changes split file content

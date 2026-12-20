@@ -21,23 +21,33 @@ each file written. Comments go with the document they belong to, and nothing
 else is changed.
 
 Split files are named NNN-<kind>-<namespace>-<name>.yaml from the document's
-kind and metadata, where NNN is its index, the namespace only appears when
-set, and every part is lowercased and made safe for file names. Documents
-without a kind or a name are named NNN.yaml, as are documents that are not
-valid YAML, even with --name.
+kind and metadata, where NNN is its index and the namespace only appears when
+set. Each part is lowercased, and every run of characters other than letters,
+digits and dots, dashes and underscores included, becomes a single _, so a
+dash only separates parts. Documents without a kind or a name are named
+NNN.yaml.
+
+With --name TPL, split files are named NNN-<TPL>.yaml instead, where TPL is a
+Go template using .Kind, .Name, .Namespace and .APIVersion, each as written in
+the document and empty when absent. The rendered name is lowercased, every
+character other than letters, digits, dots and underscores becomes a -, and
+each run of dashes or of underscores becomes a single - or a single _. When
+nothing is left, the name is NNN.yaml. .yaml is not added when the rendered
+name already ends in .yaml or .yml.
+
+Documents that are not valid YAML are named NNN.yaml, with or without --name.
 
 Nothing is written when any split file already exists, unless --force is given.
 
 Flags:
   -o, --output-dir DIR     write split files to DIR, creating it if missing;
                            the default is the current directory
-      --name TPL           name split files NNN-<TPL>.yaml instead, where TPL
-                           is a Go template using .Kind, .Name, .Namespace and
-                           .APIVersion, each empty when absent; .yaml is not
-                           added when the name already ends in .yaml or .yml
+      --name TPL           name split files from the template TPL; see above
       --force              overwrite existing split files
   -h, --help               show this help
 `
+
+var errNothingWritten = errors.New("nothing was written")
 
 // runSplit runs the split command with the arguments that follow "split".
 func runSplit(p Process, args []string) int {
@@ -86,7 +96,9 @@ func runSplit(p Process, args []string) int {
 		index := fmt.Sprintf("%0*d", width, i+1)
 		name, err := namer.FileName(index, doc)
 		if err != nil {
-			return usageError(p, flags, fmt.Sprintf("--name failed for document %s, so nothing was written: %v", index, err))
+			reportError(p, fmt.Errorf("--name failed for document %s: %w", index, err))
+			reportError(p, errNothingWritten)
+			return exitUsage
 		}
 		paths[i] = filepath.Join(outputDir, name)
 	}
@@ -137,9 +149,9 @@ func checkTargets(p Process, paths []string, force bool) (ok bool) {
 		ok = false
 	}
 	if clash {
-		reportError(p, errors.New("nothing was written; use --force to overwrite"))
+		reportError(p, fmt.Errorf("%w; use --force to overwrite", errNothingWritten))
 	} else if !ok {
-		reportError(p, errors.New("nothing was written"))
+		reportError(p, errNothingWritten)
 	}
 	return ok
 }
