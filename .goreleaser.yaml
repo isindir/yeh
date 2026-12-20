@@ -26,3 +26,8 @@ checksum:
 
 changelog:
   sort: asc
+
+release:
+  # The release workflow publishes the draft once its archives are attested.
+  draft: true
+  prerelease: auto

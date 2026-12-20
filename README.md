@@ -2,7 +2,7 @@
 
 A YAML highlighter and stream splitter for the terminal.
 
-`yeh` colors YAML for reading, jq style: pipe `kubectl`, `helm template` or `kustomize build` output into it and see keys, strings, numbers, comments and the rest in their own colors. Removing the colors from its output gives back the input byte for byte, so blank lines, comments, spacing and line endings stay exactly where they were. `yeh split` writes each document of a stream to its own file, comments included.
+`yeh` colors YAML for reading, jq style: pipe `kubectl`, `helm template` or `kustomize build` output into it and see keys, strings, numbers, comments and the rest in their own colors. Removing the styles from its output gives back the input byte for byte, so blank lines, comments, spacing and line endings stay exactly where they were. `yeh split` writes each document of a stream to its own file, comments included.
 
 `yeh` is a maintained fork of [`yh`](https://github.com/andreazorzetto/yh) and keeps its colors by default.
 
@@ -77,7 +77,7 @@ theme:
   anchor:       {fg: cyan}
   alias:        {fg: cyan}
   tag:          {fg: magenta}
-  document:     {fg: 240}                    # ---, ... and %YAML directives
+  document:     {fg: 240}                    # ---, ... and directives
   indicator:    {}                           # - : ? , [ ] { } | >
   invalid:      {fg: black, bg: bright-red}
 ```
@@ -93,26 +93,27 @@ theme:
 ## Splitting
 
 ```sh
-helm template ./chart | yeh split -o manifests
+helm template ./chart | yeh split -o out
 kustomize build overlays/prod | yeh split -o prod --force
 yeh split -o out a.yaml b.yaml
 ```
 
-`yeh split` writes each document to its own split file as an exact copy of its original text, and prints the path of each file it writes. Bare `---` and `...` lines are dropped. Comments go with the document they belong to:
+`yeh split` writes each document to its own split file as an exact copy of its original text, and prints the path of each file it writes. Bare `---` and `...` lines are dropped, except a `---` that follows `%YAML` or `%TAG` directives. Comments go with the document they belong to:
 
 - comments after a `---`, such as helm's `# Source:` lines, stay with that document;
 - a block of comments directly above a `---` goes with the next document, and one separated from it by a blank line stays with the previous document;
+- comments that both follow one `---` and sit directly above the next stay with the first, as a document holding only comments;
 - comments before the first `---` belong to the first document.
 
-Documents holding only whitespace are skipped; documents holding only comments are written. Several inputs share one numbering.
+Documents holding only whitespace are skipped; documents holding only comments are written.
 
-Split files are named `NNN-<kind>-<namespace>-<name>.yaml` from each document's `kind` and `metadata`, with the namespace only when it is set. `NNN` is the document's position in the stream, counting from 1. Names are lowercased and made safe for the file system. Documents without a `kind` or a `metadata.name`, or that are not valid YAML, are named `NNN.yaml`:
+Split files are named `NNN-<kind>-<namespace>-<name>.yaml` from each document's `kind` and `metadata`, with the namespace only when it is set. `NNN` is the index of the split file among those written, counting from 1 and continuing across several inputs. Names are lowercased and made safe for the file system. Documents without a `kind` or a `metadata.name`, or that are not valid YAML, are named `NNN.yaml`:
 
 ```console
-$ helm template ./chart | yeh split -o manifests
-manifests/001-service-shop-web.yaml
-manifests/002-deployment-shop-web.yaml
-manifests/003.yaml
+$ helm template ./chart | yeh split -o out
+out/001-service-shop-web.yaml
+out/002-deployment-shop-web.yaml
+out/003.yaml
 ```
 
 `--name` takes a Go template for the part after `NNN-`, using `.Kind`, `.Name`, `.Namespace` and `.APIVersion`. `.yaml` is added unless the name already ends in `.yaml` or `.yml`:
@@ -125,21 +126,11 @@ Split files go to the current directory, or to `-o`/`--output-dir DIR`, which is
 
 ## Development
 
-Tools are pinned in `mise.toml`. Run `mise install`, then:
-
-| Task | What it does |
-|---|---|
-| `mise run test` | Run the test suite with the race detector |
-| `mise run lint` | Run golangci-lint |
-| `mise run vuln` | Scan for known vulnerabilities |
-| `mise run build` | Build the binary into `bin/` |
-| `mise run snapshot` | Build release archives for every platform into `dist/` without publishing |
-
-CI runs the same tasks on every pull request.
+Tools are pinned in `mise.toml`. Run `mise install`, then `mise run test`, `lint`, `vuln`, `build` or `snapshot`, the last of which builds the release archives into `dist/` without publishing them. `mise tasks` describes each one. CI runs the same tasks.
 
 ## Releasing
 
-Pushing a tag such as `v1.0.0` runs the release workflow: it installs the tools through mise, runs the tests, lint and vulnerability scan, publishes a GitHub release with goreleaser, and attests the archives' build provenance.
+Pushing a tag such as `v1.0.0` runs the release workflow: it installs the tools through mise, runs the tests, lint and vulnerability scan, builds a draft GitHub release with goreleaser, attests the archives' build provenance, and then publishes the release. Tags with a suffix such as `v1.1.0-rc.1` are published as prereleases.
 
 The GitHub repository must be named `isindir/yeh` before `v1.0.0` is tagged, because release assets and `mise use github:isindir/yeh` resolve through that name. The maintainer renames it from `isindir/yh` in the repository settings.
 
