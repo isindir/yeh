@@ -132,7 +132,7 @@ Tools are pinned in `mise.toml`. Run `mise install`, then `mise run test`, `lint
 
 ## Releasing
 
-Pushing a tag such as `v1.0.0` runs the release workflow: it installs the tools through mise, runs the tests, lint and vulnerability scan, builds a draft GitHub release with goreleaser, attests the archives' build provenance, and then publishes the release. Tags with a suffix such as `v1.1.0-rc.1` are published as prereleases.
+Pushing a tag such as `v1.0.0` runs the release workflow: it installs the tools through mise, runs the tests, lint and vulnerability scan, builds a draft GitHub release with goreleaser, attests the archives' build provenance, and then publishes the release. Tags with a suffix such as `v1.1.0-rc.1` are published as prereleases. Release notes list the Conventional Commits since the previous release, grouped by type; a final release is compared with the previous final release and a prerelease with the previous tag.
 
 ## Credits and license
 

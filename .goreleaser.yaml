@@ -24,10 +24,39 @@ checksum:
   # The release workflow attests every archive listed here.
   name_template: checksums.txt
 
+# The mise release task picks the previous tag: the previous final release for
+# a final release, and the previous tag of any kind for a prerelease.
 changelog:
-  sort: asc
+  use: github
+  # GitHub links the (#N) that squash merges add, so only direct commits show a SHA.
+  format: '{{ if not (contains .Message "(#") }}{{ .SHA }} {{ end }}{{ .Message }}{{ with .Logins }} by {{ englishJoin . }}{{ end }}'
+  abbrev: 7
+  filters:
+    # Only Conventional Commits, which leaves out the commits inherited from yh.
+    include:
+      - '^\w+(\([^)]*\))?!?: '
+  groups:
+    - title: Breaking changes
+      regexp: '^\w+(\([^)]*\))?!: '
+      order: 0
+    - title: Features
+      regexp: '^feat(\([^)]*\))?: '
+      order: 1
+    - title: Bug fixes
+      regexp: '^fix(\([^)]*\))?: '
+      order: 2
+    - title: Documentation
+      regexp: '^docs(\([^)]*\))?: '
+      order: 3
+    - title: Build and CI
+      regexp: '^(build|ci)(\([^)]*\))?: '
+      order: 4
+    - title: Other changes
+      order: 999
 
 release:
   # The release workflow publishes the draft once its archives are attested.
   draft: true
   prerelease: auto
+  footer: >-
+    **Full Changelog**: https://github.com/isindir/yeh/{{ if .PreviousTag }}compare/{{ .PreviousTag }}...{{ .Tag }}{{ else }}commits/{{ .Tag }}{{ end }}

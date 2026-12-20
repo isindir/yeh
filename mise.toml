@@ -32,4 +32,17 @@ run = "rm -rf bin dist"
 
 [tasks.release]
 description = "Publish a GitHub release for the tag at HEAD (CI only; needs GITHUB_TOKEN)"
-run = "goreleaser release --clean"
+# Release notes start at the previous final release for a final release, and at
+# the previous tag of any kind for a prerelease, or at the root commit when
+# there is none.
+run = '''
+tag=${GORELEASER_CURRENT_TAG:-$(git -c versionsort.suffix=- tag --points-at HEAD --list 'v*' --sort=-v:refname | head -n 1)}
+case "$tag" in
+*-*) skip='^$' ;;
+*) skip=- ;;
+esac
+previous=$(git -c versionsort.suffix=- tag --merged HEAD --list 'v*' --sort=-v:refname | grep -v -e "$skip" | grep -vxF "$tag" | head -n 1)
+GORELEASER_PREVIOUS_TAG=${previous:-$(git rev-list --max-parents=0 HEAD | tail -n 1)}
+export GORELEASER_PREVIOUS_TAG
+goreleaser release --clean
+'''

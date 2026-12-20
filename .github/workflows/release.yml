@@ -35,9 +35,15 @@ jobs:
       - run: mise run release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A commit can carry several tags, such as v1.0.0-rc.2 and v1.0.0.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: dist/checksums.txt
-      - run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+      # goreleaser can only head the notes "Changelog"; GitHub's own notes say "What's Changed".
+      - run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body \
+            | sed "1s/^## Changelog\$/## What's Changed/" > "$RUNNER_TEMP/notes.md"
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md" --draft=false
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
