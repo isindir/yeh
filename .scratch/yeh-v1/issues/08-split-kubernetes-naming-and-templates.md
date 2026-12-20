@@ -4,7 +4,7 @@
 
 **Blocked by:** 07 (`yeh split` core)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Documents with `kind` and `metadata.name` are named `NNN-<kind>-<name>.yaml`, with `-<namespace>` inserted before the name when `metadata.namespace` is present
 - [x] Name parts are lowercased and made filesystem-safe; within a part, every run of dashes, underscores and other unsafe characters becomes a single `_`, so a dash only separates parts

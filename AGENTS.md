@@ -4,7 +4,7 @@ YAML highlighter and stream splitter for the terminal. Fork of [andreazorzetto/y
 
 ## Development
 
-Tools are pinned in `mise.toml`. Run `mise install`, then use `mise run <task>` for test, lint, vulnerability check and build. CI runs the same tasks.
+Tools are pinned in `mise.toml`. Run `mise install`, then use `mise run <task>` for test, lint, vulnerability check, build and snapshot release. CI runs the same tasks.
 
 PRs are squash-merged. When you finish implementing a ticket or other change, end your final message with a short Conventional Commits message for the squash commit of the whole PR (for example `feat: rename to yeh and add CLI entry point`), not just the last commit.
 

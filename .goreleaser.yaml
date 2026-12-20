@@ -1,0 +1,33 @@
+version: 2
+
+project_name: yeh
+
+builds:
+  - env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    # The v prefix matches what --version prints for go install builds.
+    ldflags:
+      - -s -w -X main.version=v{{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+
+checksum:
+  # The release workflow attests every archive listed here.
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+
+release:
+  # The release workflow publishes the draft once its archives are attested.
+  draft: true
+  prerelease: auto
