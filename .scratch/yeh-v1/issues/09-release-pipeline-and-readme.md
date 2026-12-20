@@ -10,5 +10,9 @@
 - [x] A tag-triggered workflow installs tools through the mise GitHub Action, runs test, lint and vuln, then goreleaser, and publishes GitHub build provenance attestations
 - [x] `mise run` has a task for a local snapshot release that passes
 - [x] README covers: what yeh is, `mise use github:isindir/yeh` install, highlighting usage and color mode, config file location and a theme example with every element, `split` usage with naming and `--force`, and credit to upstream `yh` under Apache-2.0
-- [x] README states that the maintainer renames the GitHub repo to `isindir/yeh` before tagging `v1.0.0`
+- [x] ~~README states that the maintainer renames the GitHub repo to `isindir/yeh` before tagging `v1.0.0`~~ (dropped; see Comments)
 - [x] No Homebrew tap is configured
+
+## Comments
+
+- The GitHub repo was renamed to `isindir/yeh` before this ticket was implemented (`isindir/yh` redirects), so the maintainer chose to leave the rename note out of the README.

@@ -132,8 +132,6 @@ Tools are pinned in `mise.toml`. Run `mise install`, then `mise run test`, `lint
 
 Pushing a tag such as `v1.0.0` runs the release workflow: it installs the tools through mise, runs the tests, lint and vulnerability scan, builds a draft GitHub release with goreleaser, attests the archives' build provenance, and then publishes the release. Tags with a suffix such as `v1.1.0-rc.1` are published as prereleases.
 
-The GitHub repository must be named `isindir/yeh` before `v1.0.0` is tagged, because release assets and `mise use github:isindir/yeh` resolve through that name. The maintainer renames it from `isindir/yh` in the repository settings.
-
 ## Credits and license
 
 `yeh` is a fork of [`yh`](https://github.com/andreazorzetto/yh) by Andrea Zorzetto, used under the [Apache License 2.0](LICENSE). `yeh` is released under the same license.
