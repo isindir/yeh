@@ -4,6 +4,7 @@ import (
 	"strings"
 	"text/template"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/goccy/go-yaml"
 )
@@ -94,13 +95,31 @@ func defaultAfterIndex(fields map[string]string) string {
 	}
 }
 
+// maxFileNameBytes is the longest file name most file systems allow.
+const maxFileNameBytes = 255
+
 // withIndex returns the file name made of index, then afterIndex unless it is
-// empty, then ext.
+// empty, then ext, with afterIndex cut so that the name fits in
+// maxFileNameBytes.
 func withIndex(index, afterIndex, ext string) string {
+	afterIndex = strings.Trim(cut(afterIndex, maxFileNameBytes-len(index)-len("-")-len(ext)), "._-")
 	if afterIndex == "" {
 		return index + ext
 	}
 	return index + "-" + afterIndex + ext
+}
+
+// cut returns the longest start of s that is at most n bytes long and does
+// not split a character.
+func cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	n = max(n, 0)
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // safePart returns s as one part of a default name: every run of characters

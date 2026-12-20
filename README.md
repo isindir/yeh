@@ -122,6 +122,8 @@ out/003.yaml
 yeh split --name '{{.Namespace}}/{{.Kind}}-{{.Name}}' -o out in.yaml   # out/001-shop-service-web.yaml
 ```
 
+Either way, names longer than 255 bytes, the limit of most file systems, are cut short before their ending.
+
 Split files go to the current directory, or to `-o`/`--output-dir DIR`, which is created if missing. When any split file already exists, nothing is written unless `--force` is given. Run `yeh split -h` for the details.
 
 ## Development

@@ -258,6 +258,45 @@ func TestSplitNameTemplate(t *testing.T) {
 	}
 }
 
+func TestSplitCutsFileNamesToFit255Bytes(t *testing.T) {
+	namespace, name := strings.Repeat("n", 63), strings.Repeat("a", 253)
+	tests := []struct {
+		name, doc string
+		args      []string
+		want      string
+	}{
+		{
+			name: "the longest Kubernetes names are cut",
+			doc:  "kind: ConfigMap\nmetadata:\n  namespace: " + namespace + "\n  name: " + name + "\n",
+			want: "001-configmap-" + namespace + "-" + strings.Repeat("a", 172) + ".yaml",
+		},
+		{
+			name: "a cut never splits a character",
+			doc:  "kind: ConfigMap\nmetadata:\n  name: x" + strings.Repeat("é", 200) + "\n",
+			want: "001-configmap-x" + strings.Repeat("é", 117) + ".yaml",
+		},
+		{
+			name: "a separator left at the cut is dropped",
+			doc:  "kind: ConfigMap\nmetadata:\n  name: " + strings.Repeat("a", 235) + "-b\n",
+			want: "001-configmap-" + strings.Repeat("a", 235) + ".yaml",
+		},
+		{
+			name: "templated names are cut too, keeping their ending",
+			doc:  "kind: ConfigMap\nmetadata:\n  name: " + name + name + "\n",
+			args: []string{"--name", "{{.Name}}.yml"},
+			want: "001-" + strings.Repeat("a", 247) + ".yml",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if len(tt.want) > 255 {
+				t.Fatalf("want is %d bytes long", len(tt.want))
+			}
+			splitNamed(t, tt.doc, tt.args, splitFile{tt.want, tt.doc})
+		})
+	}
+}
+
 func TestSplitNameTemplateThatDoesNotParseIsAUsageError(t *testing.T) {
 	dir := t.TempDir()
 
@@ -442,7 +481,7 @@ func TestSplitHelpDescribesItsFlags(t *testing.T) {
 		"Usage: yeh split [flags] [FILE...]", "-o, --output-dir DIR", "--force", "stdin",
 		"NNN-<kind>-<namespace>-<name>.yaml", "NNN.yaml",
 		"--name TPL", ".Kind", ".Name", ".Namespace", ".APIVersion", ".yml",
-		"a single _", "a single -",
+		"a single _", "a single -", "255 bytes",
 	} {
 		if !strings.Contains(got.stdout, want) {
 			t.Errorf("split usage is missing %q:\n%s", want, got.stdout)

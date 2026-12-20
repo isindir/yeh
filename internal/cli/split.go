@@ -37,6 +37,9 @@ name already ends in .yaml or .yml.
 
 Documents that are not valid YAML are named NNN.yaml, with or without --name.
 
+Either way, the part of a name between NNN- and its ending is cut short where
+needed so that the name fits in 255 bytes.
+
 Nothing is written when any split file already exists, unless --force is given.
 
 Flags:
