@@ -1,6 +1,6 @@
 # yeh v1.0.0: maintained YAML highlighter and splitter
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Problem Statement
 

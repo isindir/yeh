@@ -4,7 +4,7 @@
 
 **Blocked by:** 05 (Config file and theme), 06 (Per-document streaming and crash safety), 08 (Split file names from Kubernetes metadata and `--name` templates)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] goreleaser builds linux, darwin and windows for amd64 and arm64, with the version set at build time; archives are tar.gz (zip on Windows) and include checksums
 - [x] A tag-triggered workflow installs tools through the mise GitHub Action, runs test, lint and vuln, then goreleaser, and publishes GitHub build provenance attestations
